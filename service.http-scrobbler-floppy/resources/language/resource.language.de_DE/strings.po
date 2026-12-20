@@ -1,0 +1,163 @@
+# Kodi Media Center language file
+# Addon Name: HTTP Scrobbler for Floppy
+# Addon id: service.http-scrobbler-floppy
+
+msgid ""
+msgstr ""
+"Project-Id-Version: XBMC Addons\n"
+"Language: de_DE\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgctxt "#32000"
+msgid "General"
+msgstr "Allgemein"
+
+msgctxt "#32001"
+msgid "Floppy URL"
+msgstr "Floppy-URL"
+
+msgctxt "#32002"
+msgid "API token"
+msgstr "API-Token"
+
+msgctxt "#32004"
+msgid "Scrobbling"
+msgstr "Scrobbling"
+
+msgctxt "#32005"
+msgid "Scrobble at specific events"
+msgstr "Scrobbles bei bestimmten Ereignissen"
+
+msgctxt "#32006"
+msgid "Start playback"
+msgstr "Wiedergabe starten"
+
+msgctxt "#32007"
+msgid "Pause playback"
+msgstr "Wiedergabe pausieren"
+
+msgctxt "#32008"
+msgid "Resume playback after pausing it"
+msgstr "Wiedergabe nach Pause fortsetzen"
+
+msgctxt "#32009"
+msgid "Playback stopped (not finished)"
+msgstr "Wiedergabe gestoppt (nicht beendet)"
+
+msgctxt "#32010"
+msgid "Playback finished (not stopped before reaching the end)"
+msgstr "Wiedergabe beendet"
+
+msgctxt "#32011"
+msgid "After seeking"
+msgstr "Nach dem Springen"
+
+msgctxt "#32012"
+msgid "Interval"
+msgstr "Intervall"
+
+msgctxt "#32013"
+msgid "Update interval"
+msgstr "Aktualisierungsintervall"
+
+msgctxt "#32014"
+msgid "Interval (seconds)"
+msgstr "Intervall (Sekunden)"
+
+msgctxt "#32015"
+msgid "Media types"
+msgstr "Medientypen"
+
+msgctxt "#32016"
+msgid "Movies"
+msgstr "Filme"
+
+msgctxt "#32017"
+msgid "Episodes (TV shows)"
+msgstr "Episoden (Serien)"
+
+msgctxt "#32018"
+msgid "Error handling"
+msgstr "Fehlerbehandlung"
+
+msgctxt "#32019"
+msgid "Retry unfinished requests on startup"
+msgstr "Unvollständigte Anfragen beim Start wiederholen"
+
+msgctxt "#32020"
+msgid "Retry failed requests on startup"
+msgstr "Fehlgeschlagene Anfragen beim Start wiederholen"
+
+msgctxt "#32021"
+msgid "Skip all events after sending stop/end"
+msgstr "Ereignisse nach Stop/Ende überspringen"
+
+msgctxt "#32022"
+msgid "Floppy URL not configured!"
+msgstr "Floppy-URL nicht konfiguriert!"
+
+msgctxt "#32023"
+msgid "Floppy API token not configured!"
+msgstr "Floppy-API-Token nicht konfiguriert!"
+
+msgctxt "#32024"
+msgid "Rating"
+msgstr "Bewertung"
+
+msgctxt "#32025"
+msgid "Rate at specific events"
+msgstr "Bei bestimmten Ereignissen bewerten"
+
+msgctxt "#32026"
+msgid "Minimum percentage watched"
+msgstr "Mindestanteil angesehen"
+
+msgctxt "#32029"
+msgid "How did you like it?"
+msgstr "Wie hat es dir gefallen?"
+
+msgctxt "#32030"
+msgid "Terrible"
+msgstr "Furchtbar"
+
+msgctxt "#32031"
+msgid "Very bad"
+msgstr "Sehr schlecht"
+
+msgctxt "#32032"
+msgid "Bad"
+msgstr "Schlecht"
+
+msgctxt "#32033"
+msgid "Below average"
+msgstr "Unterdurchschnittlich"
+
+msgctxt "#32034"
+msgid "Under average"
+msgstr "Durchschnittlich unter"
+
+msgctxt "#32035"
+msgid "Average"
+msgstr "Durchschnittlich"
+
+msgctxt "#32036"
+msgid "Quite good"
+msgstr "Ziemlich gut"
+
+msgctxt "#32037"
+msgid "Good"
+msgstr "Gut"
+
+msgctxt "#32038"
+msgid "Very good"
+msgstr "Sehr gut"
+
+msgctxt "#32039"
+msgid "Excellent"
+msgstr "Ausgezeichnet"
+
+msgctxt "#32040"
+msgid "Masterpiece"
+msgstr "Meisterwerk"

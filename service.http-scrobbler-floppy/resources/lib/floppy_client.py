@@ -1,0 +1,262 @@
+from __future__ import annotations
+
+import re
+from typing import Any
+from urllib.parse import quote
+
+import requests
+
+
+class FloppyApiError(Exception):
+    def __init__(self, message: str, response: Any = None) -> None:
+        super().__init__(message)
+        self.response = response
+
+
+def normalize_base_url(url: str) -> str:
+    value = (url or "").strip().rstrip("/")
+    if not value:
+        return ""
+    if value.endswith("/api/v1"):
+        return value
+    if value.endswith("/api"):
+        return value + "/v1"
+    return value + "/api/v1"
+
+
+def normalize_ids(raw: Any, media_type: str) -> dict[str, str]:
+    if not isinstance(raw, dict):
+        return {}
+    result: dict[str, str] = {}
+    for key, value in raw.items():
+        normalized_key = str(key).lower()
+        if normalized_key in ("tmdb", "imdb", "tvdb") and value is not None:
+            normalized_value = str(value).strip()
+            if normalized_value:
+                result[normalized_key] = normalized_value
+    if result:
+        return result
+    unknown = raw.get("unknown")
+    if unknown is None:
+        return result
+    value = str(unknown).strip()
+    if not value:
+        return result
+    if value.startswith("tt"):
+        result["imdb"] = value
+    elif value.isdigit() and media_type == "movie":
+        result["tmdb"] = value
+    elif value.isdigit() and media_type == "episode":
+        result["tvdb"] = value
+    return result
+
+
+def _seconds(value: Any) -> int | None:
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        return max(0, int(float(value)))
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
+def _compact(payload: dict[str, Any]) -> dict[str, Any]:
+    return {key: value for key, value in payload.items() if value is not None}
+
+
+def build_media(video_info: dict[str, Any], total_time: Any = None, current_time: Any = None) -> dict[str, Any] | None:
+    if not isinstance(video_info, dict):
+        return None
+    media_type = video_info.get("type")
+    if media_type not in ("movie", "episode"):
+        return None
+    duration = _seconds(total_time)
+    position = _seconds(current_time)
+    progress = None
+    if duration and position is not None:
+        progress = round((position / duration) * 100, 2)
+    media: dict[str, Any] = {
+        "media_type": media_type,
+        "ids": normalize_ids(video_info.get("uniqueid"), media_type),
+        "title": video_info.get("label") or video_info.get("title"),
+        "year": video_info.get("year"),
+        "premiered": video_info.get("premiered"),
+        "duration_seconds": duration,
+        "position_seconds": position,
+        "progress_percent": progress,
+    }
+    if media_type == "episode":
+        show = video_info.get("tvshow") or {}
+        show_ids = normalize_ids(show.get("uniqueid"), media_type)
+        episode_ids = normalize_ids(video_info.get("uniqueid"), media_type)
+        media.update({
+            "ids": show_ids or episode_ids,
+            "series_title": video_info.get("showtitle"),
+            "season_number": video_info.get("season"),
+            "episode_number": video_info.get("episode"),
+        })
+        if media["ids"].get("tmdb"):
+            media["coordinate_source"] = "tmdb"
+        elif media["ids"].get("tvdb"):
+            media["coordinate_source"] = "tvdb"
+    return media
+
+
+def _episode_fields(media: dict[str, Any]) -> dict[str, Any]:
+    if media.get("media_type") != "episode":
+        return {}
+    return _compact({
+        "series_title": media.get("series_title"),
+        "season_number": media.get("season_number"),
+        "episode_number": media.get("episode_number"),
+        "coordinate_source": media.get("coordinate_source"),
+    })
+
+
+def build_scrobble_payload(media: dict[str, Any], event: str, played_at: str | None = None, score: int | None = None) -> dict[str, Any]:
+    event = getattr(event, "value", event)
+    actions = {
+        "start": "start",
+        "resume": "start",
+        "pause": "pause",
+        "stop": "stop",
+        "end": "stop",
+    }
+    if event not in actions:
+        raise ValueError(f"Unsupported scrobble event: {event}")
+    payload: dict[str, Any] = {
+        "action": actions[event],
+        "media_type": media.get("media_type"),
+        "ids": dict(media.get("ids") or {}),
+        "title": media.get("title"),
+        "position_seconds": media.get("position_seconds"),
+        "duration_seconds": media.get("duration_seconds"),
+        "progress_percent": media.get("progress_percent"),
+    }
+    payload.update(_episode_fields(media))
+    if event in ("stop", "end"):
+        payload["completed"] = event == "end"
+        payload["played_at"] = played_at
+    if score is not None and media.get("media_type") == "episode":
+        payload["score"] = score
+    return _compact(payload)
+
+
+def build_progress_payload(media: dict[str, Any]) -> dict[str, Any] | None:
+    if media.get("position_seconds") is None or not media.get("ids"):
+        return None
+    payload: dict[str, Any] = {
+        "media_type": media.get("media_type"),
+        "ids": dict(media.get("ids") or {}),
+        "position_seconds": media.get("position_seconds"),
+        "duration_seconds": media.get("duration_seconds"),
+        "completed": False,
+    }
+    payload.update(_episode_fields(media))
+    return _compact(payload)
+
+
+def _response_json(response: Any) -> dict[str, Any]:
+    try:
+        value = response.json()
+    except (TypeError, ValueError):
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+def ensure_success(response: Any) -> Any:
+    if response.status_code >= 400:
+        text = (response.text or "")[:500]
+        raise FloppyApiError(f"Floppy returned HTTP {response.status_code}: {text}", response)
+    return response
+
+
+def _normalized_title(value: Any) -> str:
+    title = re.sub(r"\s*\(\d{4}\)\s*$", "", str(value or ""))
+    return " ".join(title.casefold().split())
+
+
+class FloppyClient:
+    def __init__(self, base_url: str = "", api_key: str = "", timeout: int = 10, session: Any = None) -> None:
+        self.base_url = normalize_base_url(base_url)
+        self.api_key = api_key
+        self.timeout = timeout
+        self.session = session or requests.Session()
+
+    def request(self, method: str, path: str, payload: dict[str, Any] | None = None, params: dict[str, Any] | None = None, idempotency_key: str | None = None) -> Any:
+        if not self.base_url:
+            raise FloppyApiError("Floppy URL is not configured")
+        headers = {"Accept": "application/json"}
+        if self.api_key:
+            headers["X-API-Key"] = self.api_key
+        if idempotency_key:
+            headers["Idempotency-Key"] = idempotency_key
+        return self.session.request(
+            method,
+            self.base_url + "/" + path.lstrip("/"),
+            params=params,
+            json=payload,
+            headers=headers,
+            timeout=self.timeout,
+        )
+
+    def execute(self, operation: dict[str, Any]) -> Any:
+        kind = operation.get("kind")
+        operation_id = str(operation.get("id"))
+        if kind == "scrobble":
+            payload = dict(operation.get("payload") or {})
+            payload["client_event_id"] = operation_id
+            return self.request("POST", "/scrobble/", payload, idempotency_key=operation_id)
+        if kind == "progress":
+            payload = dict(operation.get("payload") or {})
+            payload["client_event_id"] = operation_id
+            return self.request("PUT", "/playback/progress/", payload, idempotency_key=operation_id)
+        if kind == "movie_rating":
+            return self.rate_movie(operation)
+        raise FloppyApiError(f"Unsupported operation: {kind}")
+
+    def _find_tmdb_movie(self, media: dict[str, Any]) -> str:
+        title = media.get("title")
+        if not title:
+            raise FloppyApiError("Movie title is missing; cannot resolve a TMDB rating target")
+        response = ensure_success(self.request("GET", "/search/movie/", params={"search": title, "source": "tmdb"}))
+        results = _response_json(response).get("results") or []
+        candidates = [row for row in results if row.get("media_id") is not None]
+        year = media.get("year")
+        if not year and media.get("premiered"):
+            year = str(media.get("premiered"))[:4]
+        exact = []
+        for row in candidates:
+            if _normalized_title(row.get("title")) != _normalized_title(title):
+                continue
+            row_year = row.get("year")
+            if year and row_year is not None and str(row_year) != str(year):
+                continue
+            exact.append(row)
+        if exact:
+            ids = {str(row.get("media_id")) for row in exact}
+            if len(ids) == 1:
+                return ids.pop()
+            raise FloppyApiError(f"Ambiguous TMDB movie result for {title}")
+        if len(candidates) == 1:
+            candidate = candidates[0]
+            candidate_ids = candidate.get("ids") or {}
+            candidate_imdb = candidate_ids.get("imdb") or candidate.get("imdb_id")
+            imdb = (media.get("ids") or {}).get("imdb")
+            if candidate_imdb and imdb and str(candidate_imdb) == str(imdb):
+                return str(candidate.get("media_id"))
+        raise FloppyApiError(f"Could not uniquely resolve TMDB movie for {title}")
+
+    def rate_movie(self, operation: dict[str, Any]) -> Any:
+        media = operation.get("media") or {}
+        score = operation.get("score")
+        tmdb_id = (media.get("ids") or {}).get("tmdb")
+        if not tmdb_id:
+            tmdb_id = self._find_tmdb_movie(media)
+        tmdb_id = str(tmdb_id)
+        path = "/media/movie/tmdb/" + quote(tmdb_id, safe="") + "/"
+        response = self.request("PATCH", path, {"score": score}, idempotency_key=str(operation.get("id")))
+        if response.status_code == 404:
+            payload = {"source": "tmdb", "media_id": tmdb_id, "score": score}
+            response = self.request("POST", "/media/movie/", payload, idempotency_key=str(operation.get("id")))
+        return response
