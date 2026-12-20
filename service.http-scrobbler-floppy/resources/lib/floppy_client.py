@@ -7,6 +7,9 @@ from urllib.parse import quote
 import requests
 
 
+TV_SEARCH_TIMEOUT = 45
+
+
 class FloppyApiError(Exception):
     def __init__(self, message: str, response: Any = None) -> None:
         super().__init__(message)
@@ -183,7 +186,7 @@ class FloppyClient:
         self.timeout = timeout
         self.session = session or requests.Session()
 
-    def request(self, method: str, path: str, payload: dict[str, Any] | None = None, params: dict[str, Any] | None = None, idempotency_key: str | None = None) -> Any:
+    def request(self, method: str, path: str, payload: dict[str, Any] | None = None, params: dict[str, Any] | None = None, idempotency_key: str | None = None, timeout: int | None = None) -> Any:
         if not self.base_url:
             raise FloppyApiError("Floppy URL is not configured")
         headers = {"Accept": "application/json"}
@@ -197,7 +200,7 @@ class FloppyClient:
             params=params,
             json=payload,
             headers=headers,
-            timeout=self.timeout,
+            timeout=self.timeout if timeout is None else timeout,
         )
 
     def execute(self, operation: dict[str, Any]) -> Any:
@@ -263,38 +266,103 @@ class FloppyClient:
             response = self.request("POST", "/media/movie/", payload, idempotency_key=str(operation.get("id")))
         return response
 
-    def _find_tmdb_show(self, media: dict[str, Any]) -> str:
+    def _find_show(self, media: dict[str, Any], source: str) -> tuple[str, str] | None:
         title = media.get("series_title")
         if not title:
             raise FloppyApiError("Episode series title is missing; cannot resolve a TV rating target")
-        response = ensure_success(self.request("GET", "/search/tv/", params={"search": title, "source": "tmdb"}))
+        response = ensure_success(self.request("GET", "/search/tv/", params={"search": title, "source": source}, timeout=max(self.timeout, TV_SEARCH_TIMEOUT)))
         results = _response_json(response).get("results") or []
-        candidates = [row for row in results if row.get("media_id") is not None]
-        exact = [row for row in candidates if _normalized_title(row.get("title")) == _normalized_title(title)]
-        ids = {str(row.get("media_id")) for row in exact}
-        if len(ids) == 1:
-            return ids.pop()
-        if len(ids) > 1:
-            raise FloppyApiError(f"Ambiguous TMDB series result for {title}")
-        raise FloppyApiError(f"Could not uniquely resolve TMDB series for {title}")
+        normalized_title = _normalized_title(title)
+        candidates: dict[tuple[str, str], dict[str, Any]] = {}
+        for row in results:
+            media_id = str(row.get("media_id") or "").strip()
+            if not media_id:
+                continue
+            titles = [row.get(key) for key in ("title", "original_title", "localized_title")]
+            if not any(_normalized_title(value) == normalized_title for value in titles):
+                continue
+            row_source = str(row.get("source") or source).strip().lower()
+            candidates[(row_source, media_id)] = row
+        if len(candidates) == 1:
+            return next(iter(candidates))
+        if len(candidates) > 1:
+            raise FloppyApiError(f"Ambiguous {source} series result for {title}")
+        return None
+
+    def _find_tmdb_show(self, media: dict[str, Any]) -> str:
+        target = self._find_show(media, "tmdb")
+        if target is None:
+            raise FloppyApiError(f"Could not uniquely resolve TMDB series for {media.get('series_title')}")
+        return target[1]
+
+    def _episode_source_order(self, media: dict[str, Any]) -> list[str]:
+        sources: list[str] = []
+
+        def add(source: Any) -> None:
+            value = str(source or "").strip().lower()
+            if value and value not in sources:
+                sources.append(value)
+
+        series_ids = media.get("series_ids") or {}
+        for source in series_ids:
+            add(source)
+        add(media.get("coordinate_source"))
+        for source in media.get("provider_hints") or []:
+            add(source)
+        ids = media.get("ids") or {}
+        for source in ("tmdb", "tvdb", "manual"):
+            if ids.get(source):
+                add(source)
+        for source in ("tmdb", "tvdb", "manual"):
+            add(source)
+        return sources
 
     def rate_episode(self, operation: dict[str, Any]) -> Any:
         media = operation.get("media") or {}
         score = operation.get("score")
-        series_ids = media.get("series_ids") or {}
-        source = media.get("coordinate_source")
-        if source not in ("tmdb", "tvdb") or not series_ids.get(source):
-            source = "tmdb" if series_ids.get("tmdb") else "tvdb" if series_ids.get("tvdb") else None
-        media_id = series_ids.get(source) if source else None
-        if not media_id:
-            source = "tmdb"
-            media_id = self._find_tmdb_show(media)
         season_number = media.get("season_number")
         episode_number = media.get("episode_number")
         if season_number is None or episode_number is None or int(season_number) < 0 or int(episode_number) < 0:
             raise FloppyApiError("Episode season and episode numbers are required for a Floppy rating")
-        media_id = quote(str(media_id), safe="")
-        season_number = quote(str(int(season_number)), safe="")
-        episode_number = quote(str(int(episode_number)), safe="")
-        path = f"/media/tv/{source}/{media_id}/{season_number}/episodes/{episode_number}/score/"
-        return self.request("PATCH", path, {"score": score}, idempotency_key=str(operation.get("id")))
+        series_ids = {str(key).lower(): value for key, value in (media.get("series_ids") or {}).items()}
+        attempted: set[str] = set()
+        last_response = None
+        last_error = None
+        for source in self._episode_source_order(media):
+            if source in attempted:
+                continue
+            attempted.add(source)
+            media_id = series_ids.get(source)
+            if media_id:
+                target_source = source
+                target_id = str(media_id)
+            else:
+                if source not in ("tmdb", "tvdb", "manual"):
+                    continue
+                try:
+                    target = self._find_show(media, source)
+                except FloppyApiError as exc:
+                    if exc.response is None:
+                        raise
+                    last_error = exc
+                    continue
+                if target is None:
+                    continue
+                target_source, target_id = target
+                attempted.add(target_source)
+            path = "/media/tv/{}/{}/{}/episodes/{}/score/".format(
+                quote(target_source, safe=""),
+                quote(str(target_id), safe=""),
+                quote(str(int(season_number)), safe=""),
+                quote(str(int(episode_number)), safe=""),
+            )
+            response = self.request("PATCH", path, {"score": score}, idempotency_key=str(operation.get("id")))
+            if response.status_code == 404 or (target_source not in ("tmdb", "tvdb", "manual") and response.status_code >= 400):
+                last_response = response
+                continue
+            return response
+        if last_response is not None:
+            return last_response
+        if last_error is not None:
+            raise last_error
+        raise FloppyApiError(f"Could not resolve a Floppy TV series for {media.get('series_title')}")

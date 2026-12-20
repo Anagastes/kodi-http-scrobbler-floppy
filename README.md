@@ -39,11 +39,13 @@ The API token needs the tracking scopes used by the integration: `scrobble:write
 
 Queued operations and manual ratings have stable `client_event_id`/`Idempotency-Key` values, so offline retries and repeated requests do not intentionally create duplicate plays.
 
-Kodi provider IDs are used when available. For episode requests, series IDs are preferred and season/episode numbers are included. The context-menu entry reads the selected list item only; if an episode has no series ID, it resolves the show through Floppy's TV search using an unambiguous normalized-title match. If a movie has no TMDB ID, the add-on tries to resolve one through Floppy's movie search. If a title cannot be resolved unambiguously, the rating is skipped and the error is written to the Kodi log.
+Kodi provider IDs are used when available. For episode requests, series IDs are preferred and season/episode numbers are included. The context-menu entry reads the selected list item only. Episode provider IDs are treated as hints, never as series IDs. If an episode has no series ID, the add-on searches Floppy across TMDB, TVDB, and manual sources in provider-hint order, honors the source returned by Floppy, and tries another source after a failed lookup or HTTP 404 response. Other Kodi provider IDs are handled through this title-based fallback. Ambiguous matches are rejected and written to the Kodi log. Floppy v26.12.10 supports TV episode metadata for TMDB, TVDB, and manual sources; other provider IDs cannot be used directly as episode-score sources.
+
+If a movie has no TMDB ID, the add-on tries to resolve one through Floppy's movie search. If a title cannot be resolved unambiguously, the rating is skipped and the error is written to the Kodi log.
 
 ## Error handling
 
-Playback requests are stored in the add-on profile's `queue.db`. Unfinished requests are retried at startup by default. Failed requests can optionally be retried as well. The skip-after-stop/end option prevents older queued events from being sent after a final stop or end event. Context-menu ratings are sent immediately and are not queued.
+Playback requests are stored in the add-on profile's `queue.db`. Unfinished requests are retried at startup by default. Failed requests can optionally be retried as well. The skip-after-stop/end option prevents older queued events from being sent after a final stop or end event. Context-menu ratings are sent immediately and are not queued. TV metadata searches use a minimum timeout of 45 seconds because TVDB provider lookups can be slow; playback, progress, and rating requests retain the 10-second timeout.
 
 ## Sources
 

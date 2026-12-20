@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.0
+
+- Allow up to 45 seconds for TV metadata searches so slow TVDB provider responses do not cause Kodi read timeouts.
+- Keep playback, progress, and rating requests at the existing 10-second timeout.
+- Resolve episode rating targets across TMDB, TVDB, and manual Floppy sources.
+- Use Kodi provider IDs only as hints and fall back to other sources after failed lookups or HTTP 404 responses.
+- Preserve clear errors for ambiguous series matches.
+
 ## 1.2.0
 
 - Add a **Rate on Floppy** context-menu entry for movies and episodes.

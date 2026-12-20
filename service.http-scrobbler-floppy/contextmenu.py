@@ -14,7 +14,7 @@ from resources.lib.utils import log_message
 
 def unique_ids(tag) -> dict:
     ids = {}
-    for key in ("tmdb", "imdb", "tvdb"):
+    for key in ("tmdb", "tvdb", "imdb", "anidb", "trakt", "manual"):
         try:
             value = tag.getUniqueID(key)
         except Exception:
@@ -41,10 +41,12 @@ def media_from_listitem() -> dict | None:
     if media_type == "episode":
         season = tag.getSeason()
         episode = tag.getEpisode()
+        ids = unique_ids(tag)
         return {
             "media_type": "episode",
-            "ids": unique_ids(tag),
+            "ids": ids,
             "series_ids": {},
+            "provider_hints": [key for key in ("tmdb", "tvdb", "manual") if ids.get(key)],
             "title": title,
             "series_title": tag.getTVShowTitle(),
             "season_number": season if season >= 0 else None,
