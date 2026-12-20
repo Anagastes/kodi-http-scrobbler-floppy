@@ -161,3 +161,15 @@ msgstr "Ausgezeichnet"
 msgctxt "#32040"
 msgid "Masterpiece"
 msgstr "Meisterwerk"
+
+msgctxt "#32041"
+msgid "Rate on Floppy"
+msgstr "Bei Floppy bewerten"
+
+msgctxt "#32042"
+msgid "Rating sent to Floppy"
+msgstr "Bewertung an Floppy gesendet"
+
+msgctxt "#32043"
+msgid "Could not send rating to Floppy"
+msgstr "Bewertung konnte nicht an Floppy gesendet werden"

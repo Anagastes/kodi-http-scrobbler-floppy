@@ -1,4 +1,9 @@
+import os
+import sys
+
 import xbmc
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from resources.lib.main_monitor import MainMonitor
 from resources.lib.utils import log_message

@@ -161,3 +161,15 @@ msgstr ""
 msgctxt "#32040"
 msgid "Masterpiece"
 msgstr ""
+
+msgctxt "#32041"
+msgid "Rate on Floppy"
+msgstr ""
+
+msgctxt "#32042"
+msgid "Rating sent to Floppy"
+msgstr ""
+
+msgctxt "#32043"
+msgid "Could not send rating to Floppy"
+msgstr ""
