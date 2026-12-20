@@ -55,16 +55,16 @@ msgid "After seeking"
 msgstr "Nach dem Springen"
 
 msgctxt "#32012"
-msgid "Interval"
-msgstr "Intervall"
+msgid "Periodic progress updates (optional)"
+msgstr "Periodische Fortschritts-Updates (optional)"
 
 msgctxt "#32013"
-msgid "Update interval"
-msgstr "Aktualisierungsintervall"
+msgid "Periodic update interval"
+msgstr "Intervall für periodische Updates"
 
 msgctxt "#32014"
-msgid "Interval (seconds)"
-msgstr "Intervall (Sekunden)"
+msgid "Periodic interval (seconds)"
+msgstr "Periodisches Intervall (Sekunden)"
 
 msgctxt "#32015"
 msgid "Media types"

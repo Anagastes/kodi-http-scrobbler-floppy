@@ -55,15 +55,15 @@ msgid "After seeking"
 msgstr ""
 
 msgctxt "#32012"
-msgid "Interval"
+msgid "Periodic progress updates (optional)"
 msgstr ""
 
 msgctxt "#32013"
-msgid "Update interval"
+msgid "Periodic update interval"
 msgstr ""
 
 msgctxt "#32014"
-msgid "Interval (seconds)"
+msgid "Periodic interval (seconds)"
 msgstr ""
 
 msgctxt "#32015"

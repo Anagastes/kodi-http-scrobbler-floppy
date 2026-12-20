@@ -42,6 +42,8 @@ class PlayerMonitor(xbmc.Player):
         self.queue_processor.queue_handler.settings.retry_failed_on_startup = self.settings.getBool("errorhandling.retry_failed_on_startup")
         self.queue_processor.queue_handler.settings.mark_events_as_skipped_on_stop = self.settings.getBool("errorhandling.mark_events_as_skipped_on_stop")
         self.configuration_notice_shown = False
+        if self.interval_timer:
+            self.start_interval_timer()
 
     def generate_session_id(self) -> None:
         self.session_id = str(uuid.uuid4())
@@ -150,6 +152,7 @@ class PlayerMonitor(xbmc.Player):
     def stop_interval_timer(self) -> None:
         if self.interval_timer:
             self.interval_timer.stop()
+            self.interval_timer = None
 
     def reset_time(self) -> None:
         self.total_time = None
@@ -223,6 +226,8 @@ class PlayerMonitor(xbmc.Player):
         self.send_request(EventType.SEEK)
 
     def onInterval(self) -> None:
+        if not self.settings.getBool("event.interval"):
+            return
         if not self.video_info or not self.isPlaying():
             return
         self.update_time()

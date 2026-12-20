@@ -1,0 +1,48 @@
+# HTTP Scrobbler for Floppy
+
+Kodi 21 service addon for Floppy `v26.12.10`.
+
+It sends playback starts, pauses, resumes, stops, finished plays and seeks to Floppy. Periodic interval progress is optional and disabled by default. It can also ask for a 0–10 rating after playback and send that rating to Floppy.
+
+No changes to Floppy are required.
+
+## Installation
+
+Install the ZIP archive in Kodi through **Settings → Add-ons → Install from ZIP file**, then enable unknown sources if Kodi asks for it.
+
+## Configuration
+
+1. Open the add-on settings for **HTTP Scrobbler for Floppy**.
+2. Enter the Floppy origin or API base URL, for example `http://floppy.local:8000` or `https://floppy.example.org/api/v1`.
+3. Create a token in Floppy under **Settings → Access & Tokens** or **Settings → Integrations → App tokens**, and paste it as the API token.
+4. Enable the events and media types you want to send. Ratings are optional and are asked after stop/end when enabled.
+
+Event-driven updates are enabled by default. To also send periodic progress updates, enable **Periodic progress updates (optional)** and set the interval in seconds. You can use event-driven updates alone, periodic updates alone by disabling the individual event toggles, or both together.
+
+The API token needs the tracking scopes used by the integration: `scrobble:write`, `progress:write`, `watchlist:write`, and `catalog:read` for movie-rating lookup. A legacy full-access user token also works.
+
+## Floppy API mapping
+
+| Kodi event | Floppy request |
+| --- | --- |
+| Start / resume | `POST /api/v1/scrobble/` with `action: start` |
+| Pause | `POST /api/v1/scrobble/` with `action: pause` |
+| Stop | `POST /api/v1/scrobble/` with `action: stop`, `completed: false` |
+| End | `POST /api/v1/scrobble/` with `action: stop`, `completed: true` |
+| Seek / interval | `PUT /api/v1/playback/progress/` |
+| Episode rating | `score` in the final episode scrobble |
+| Movie rating | `PATCH /api/v1/media/movie/tmdb/{id}/`, with a create fallback when the movie is not tracked yet |
+
+Every queued operation has a stable `client_event_id`/`Idempotency-Key`, so offline retries do not intentionally create duplicate plays.
+
+Kodi provider IDs are used when available. For episode requests, series IDs are preferred and season/episode numbers are included. If a movie has no TMDB ID, the add-on tries to resolve one through Floppy's movie search. If the title cannot be resolved unambiguously, the movie rating is skipped and the error is written to the Kodi log.
+
+## Error handling
+
+Requests are stored in the add-on profile's `queue.db`. Unfinished requests are retried at startup by default. Failed requests can optionally be retried as well. The skip-after-stop/end option prevents older queued events from being sent after a final stop or end event.
+
+## Sources
+
+Based on the publicly available [Programie HTTP Scrobbler](https://github.com/Programie/KodiAddon-HttpScrobbler) and [sboddy HTTP Scrobbler](https://github.com/sboddy/KodiAddon-HttpScrobbler), using the public [Floppy v26.12.10 source](https://github.com/dannyvfilms/Floppy/tree/v26.12.10) and [Floppy API documentation](https://yamtrack.dannyvfilms.com/api/docs/) as the API contract.
+
+The original add-on is MIT licensed; see `LICENSE`.

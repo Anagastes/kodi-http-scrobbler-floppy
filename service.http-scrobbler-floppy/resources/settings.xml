@@ -12,9 +12,9 @@
         <setting label="32009" type="bool" id="event.stop" default="true"/>
         <setting label="32010" type="bool" id="event.end" default="true"/>
         <setting label="32011" type="bool" id="event.seek" default="true"/>
-        <setting label="32012" type="bool" id="event.interval" default="true"/>
+        <setting label="32012" type="bool" id="event.interval" default="false"/>
         <setting label="32013" type="lsep"/>
-        <setting label="32014" type="number" id="interval" default="10"/>
+        <setting label="32014" type="number" id="interval" default="60"/>
         <setting label="32015" type="lsep"/>
         <setting label="32016" type="bool" id="mediatype.movie" default="true"/>
         <setting label="32017" type="bool" id="mediatype.episode" default="true"/>
