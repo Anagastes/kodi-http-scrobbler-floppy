@@ -70,15 +70,15 @@ A legacy full-access user token can also be used.
 
 ## Floppy API mapping
 
-| Kodi event | Floppy request |
-| --- | --- |
-| Start / resume | `POST /api/v1/scrobble/` with `action: start` |
-| Pause | `POST /api/v1/scrobble/` with `action: pause` |
-| Stop | `POST /api/v1/scrobble/` with `action: stop`, `completed: false` |
-| End | `POST /api/v1/scrobble/` with `action: stop`, `completed: true` |
-| Seek / interval | `PUT /api/v1/playback/progress/` |
-| Episode rating | `score` in the final episode scrobble |
-| Movie rating | `PATCH /api/v1/media/movie/tmdb/{id}/` |
+| Kodi event      | Floppy request                                                   |
+| --------------- | ---------------------------------------------------------------- |
+| Start / resume  | `POST /api/v1/scrobble/` with `action: start`                    |
+| Pause           | `POST /api/v1/scrobble/` with `action: pause`                    |
+| Stop            | `POST /api/v1/scrobble/` with `action: stop`, `completed: false` |
+| End             | `POST /api/v1/scrobble/` with `action: stop`, `completed: true`  |
+| Seek / interval | `PUT /api/v1/playback/progress/`                                 |
+| Episode rating  | `score` in the final episode scrobble                            |
+| Movie rating    | `PATCH /api/v1/media/movie/tmdb/{id}/`                           |
 
 If a movie is not tracked yet, the add-on falls back to
 `POST /api/v1/media/movie/`.
@@ -128,6 +128,12 @@ https://floppy.example.org/api/v1/info/
 ### HTTP 401 or 403
 
 Check that the API token is valid and has the required scopes.
+
+### Movie rating is skipped
+
+If the movie has no TMDB ID, the add-on tries to resolve one through Floppy's
+movie search. If the title cannot be resolved unambiguously, the rating is
+skipped and the error is written to the Kodi log.
 
 ### `Non-Existent Control 3`
 
