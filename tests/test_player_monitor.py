@@ -1,0 +1,166 @@
+import importlib.util
+import sys
+import types
+import unittest
+
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
+
+
+ADDON_DIR = Path(__file__).parents[1] / "service.http-scrobbler-floppy"
+MODULE_PATH = ADDON_DIR / "resources" / "lib" / "player_monitor.py"
+if str(ADDON_DIR) not in sys.path:
+    sys.path.insert(0, str(ADDON_DIR))
+
+
+def load_player_monitor():
+    xbmc = types.ModuleType("xbmc")
+    xbmc.Player = type("Player", (), {"__init__": lambda self: None})
+    xbmc.LOGDEBUG = 0
+    xbmc.LOGERROR = 3
+    xbmcaddon = types.ModuleType("xbmcaddon")
+    xbmcaddon.Addon = object
+    xbmcgui = types.ModuleType("xbmcgui")
+    xbmcgui.Dialog = object
+    xbmcvfs = types.ModuleType("xbmcvfs")
+    xbmcvfs.translatePath = lambda path: path
+    stubs = {
+        "xbmc": xbmc,
+        "xbmcaddon": xbmcaddon,
+        "xbmcgui": xbmcgui,
+        "xbmcvfs": xbmcvfs,
+    }
+    spec = importlib.util.spec_from_file_location("player_monitor_seek_test", MODULE_PATH)
+    module = importlib.util.module_from_spec(spec)
+    with patch.dict(sys.modules, stubs):
+        spec.loader.exec_module(module)
+    return module
+
+
+def make_monitor(module):
+    monitor = module.PlayerMonitor.__new__(module.PlayerMonitor)
+    monitor.video_info = {
+        "type": "movie",
+        "label": "Movie",
+        "uniqueid": {"tmdb": "603"},
+    }
+    monitor.total_time = 1200
+    monitor.current_time = 488
+    monitor.session_id = "session"
+    monitor.configuration_notice_shown = False
+    monitor.settings = SimpleNamespace(
+        getBool=lambda key: not key.startswith("rating.")
+    )
+    add_event = Mock()
+    monitor.queue_processor = SimpleNamespace(
+        http_worker=SimpleNamespace(
+            client=SimpleNamespace(base_url="http://floppy", api_key="token")
+        ),
+        queue_handler=SimpleNamespace(add_event=add_event),
+    )
+    monitor.update_time = Mock()
+    monitor.interval_timer = None
+    monitor._seek_started_at = None
+    monitor._seek_target = None
+    return monitor, add_event
+
+
+class PlayerMonitorSeekTests(unittest.TestCase):
+    def test_seek_payload_converts_kodi_milliseconds_when_player_time_is_stale(self):
+        module = load_player_monitor()
+        monitor, add_event = make_monitor(module)
+
+        monitor.onPlayBackSeek(10000, -478000)
+
+        monitor.update_time.assert_called_once_with()
+        self.assertEqual(add_event.call_count, 1)
+        operation = add_event.call_args.args[0]
+        self.assertEqual(operation["kind"], "progress")
+        self.assertEqual(operation["event"], "seek")
+        self.assertEqual(operation["payload"]["position_seconds"], 10)
+        self.assertEqual(operation["payload"]["duration_seconds"], 1200)
+
+        add_event.reset_mock()
+        monitor.send_request(module.EventType.INTERVAL)
+        self.assertEqual(add_event.call_count, 1)
+        self.assertEqual(add_event.call_args.args[0]["kind"], "progress")
+
+        add_event.reset_mock()
+        monitor.send_request(module.EventType.STOP)
+        self.assertEqual(add_event.call_count, 1)
+        stop = add_event.call_args.args[0]
+        self.assertEqual(stop["payload"]["position_seconds"], 10)
+        self.assertIs(stop["payload"]["completed"], False)
+
+    def test_end_immediately_after_rewind_is_not_completed(self):
+        module = load_player_monitor()
+        monitor, add_event = make_monitor(module)
+        monitor.onPlayBackSeek(10000, -478000)
+        add_event.reset_mock()
+
+        with patch.object(
+            module, "monotonic", return_value=monitor._seek_started_at + 1
+        ):
+            monitor.onPlayBackEnded()
+
+        operation = add_event.call_args.args[0]
+        self.assertEqual(operation["event"], "stop")
+        self.assertEqual(operation["payload"]["position_seconds"], 10)
+        self.assertIs(operation["payload"]["completed"], False)
+
+    def test_natural_end_after_rewind_remains_completed(self):
+        module = load_player_monitor()
+        monitor, add_event = make_monitor(module)
+        monitor.onPlayBackSeek(10000, -478000)
+        add_event.reset_mock()
+
+        with patch.object(
+            module, "monotonic", return_value=monitor._seek_started_at + 1200
+        ):
+            monitor.onPlayBackEnded()
+
+        operation = add_event.call_args.args[0]
+        self.assertEqual(operation["event"], "end")
+        self.assertEqual(operation["payload"]["position_seconds"], 1200)
+        self.assertIs(operation["payload"]["completed"], True)
+
+    def test_episode_rating_uses_dedicated_rating_operation(self):
+        module = load_player_monitor()
+        monitor, add_event = make_monitor(module)
+        monitor.video_info = {
+            "type": "episode",
+            "label": "Pilot",
+            "showtitle": "Example Show",
+            "season": 1,
+            "episode": 1,
+            "uniqueid": {"tvdb": "303821"},
+            "tvshow": {"uniqueid": {"tvdb": "81189"}},
+        }
+        monitor.current_time = 1200
+        monitor.addon = SimpleNamespace(getLocalizedString=lambda _key: "Rating")
+        monitor.settings = SimpleNamespace(
+            getBool=lambda key: {
+                "event.end": True,
+                "mediatype.episode": True,
+                "rating.event.end": True,
+                "rating.mediatype.episode": True,
+            }.get(key, False),
+            getInt=lambda _key: 70,
+        )
+        dialog = SimpleNamespace(select=Mock(return_value=8))
+
+        with patch.object(module.xbmcgui, "Dialog", return_value=dialog):
+            monitor.send_request(module.EventType.END)
+
+        self.assertEqual(add_event.call_count, 2)
+        scrobble, rating = [call.args[0] for call in add_event.call_args_list]
+        self.assertEqual(scrobble["kind"], "scrobble")
+        self.assertNotIn("score", scrobble["payload"])
+        self.assertEqual(rating["kind"], "episode_rating")
+        self.assertEqual(rating["score"], 8)
+        self.assertEqual(rating["media"]["series_ids"], {"tvdb": "81189"})
+
+
+if __name__ == "__main__":
+    unittest.main()

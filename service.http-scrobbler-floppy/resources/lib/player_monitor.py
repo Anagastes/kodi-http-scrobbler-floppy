@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import datetime
 import uuid
+from time import monotonic
+
 import xbmc
 import xbmcaddon
 import xbmcgui
@@ -14,6 +16,9 @@ from resources.lib.floppy_client import build_media, build_progress_payload, bui
 from resources.lib.queue_processor import QueueProcessor
 from resources.lib.thread_utils import Timer
 from resources.lib.utils import jsonrpc_request, show_message, log_message
+
+
+SEEK_END_GRACE_SECONDS = 5
 
 
 class PlayerMonitor(xbmc.Player):
@@ -123,11 +128,11 @@ class PlayerMonitor(xbmc.Player):
         played_at = None
         if event_type in (EventType.STOP, EventType.END):
             played_at = datetime.datetime.now().astimezone().isoformat()
-        score = rating if rating is not None and media.get("media_type") == "episode" else None
-        payload = build_scrobble_payload(media, event_type.value, played_at=played_at, score=score)
+        payload = build_scrobble_payload(media, event_type.value, played_at=played_at)
         self.queue_processor.queue_handler.add_event(self.operation("scrobble", event_type, media, payload))
-        if rating is not None and media.get("media_type") == "movie":
-            self.queue_processor.queue_handler.add_event(self.operation("movie_rating", event_type, media, score=rating))
+        if rating is not None:
+            rating_kind = "movie_rating" if media.get("media_type") == "movie" else "episode_rating"
+            self.queue_processor.queue_handler.add_event(self.operation(rating_kind, event_type, media, score=rating))
 
     def fetch_video_info(self) -> dict | None:
         try:
@@ -157,6 +162,8 @@ class PlayerMonitor(xbmc.Player):
     def reset_time(self) -> None:
         self.total_time = None
         self.current_time = None
+        self._seek_started_at = None
+        self._seek_target = None
 
     def update_time(self) -> None:
         if not self.isPlaying():
@@ -204,19 +211,42 @@ class PlayerMonitor(xbmc.Player):
         self.send_request(EventType.STOP)
         self.video_info = None
         self.stop_interval_timer()
+        self._seek_started_at = None
+        self._seek_target = None
 
     def onPlayBackEnded(self) -> None:
         if not self.video_info:
             return
-        self.current_time = self.total_time
-        self.send_request(EventType.END)
+        if self._seek_ended_early():
+            self.send_request(EventType.STOP)
+        else:
+            self.current_time = self.total_time
+            self.send_request(EventType.END)
         self.video_info = None
         self.stop_interval_timer()
+        self._seek_started_at = None
+        self._seek_target = None
+
+    def _seek_ended_early(self) -> bool:
+        if (
+            self._seek_started_at is None
+            or self._seek_target is None
+            or not self.total_time
+        ):
+            return False
+        remaining = max(0, self.total_time - self._seek_target)
+        if remaining <= 1:
+            return False
+        elapsed = max(0, monotonic() - self._seek_started_at)
+        return elapsed < min(SEEK_END_GRACE_SECONDS, remaining - 1)
 
     def onPlayBackSeek(self, time: int, seekOffset: int) -> None:
         if not self.video_info:
             return
         self.update_time()
+        self.current_time = time / 1000
+        self._seek_target = self.current_time
+        self._seek_started_at = monotonic()
         self.send_request(EventType.SEEK)
 
     def onPlayBackSeekChapter(self, chapter: int) -> None:

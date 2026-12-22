@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.3.1
+
+- Send automatic episode ratings through the dedicated episode-score endpoint used by the context menu.
+- Prefer the episode's coordinate provider for rating and skip unsupported provider IDs.
+- Keep the final playback scrobble independent from the rating operation.
+- Convert Kodi seek callback milliseconds to seconds before sending progress.
+- Treat an immediate end callback after a seek as an unfinished stop instead of a completed play.
+- Preserve completed scrobbles for natural playback endings after a seek.
+- Use the seek target supplied by Kodi instead of a potentially stale player position.
+- Use the TVDB series ID and TVDB coordinates for Kodi TVDB v4 episodes instead of relying on TMDB episode-ID lookup.
+- Prefer series IDs for episode scrobbles; use direct episode IDs only when no series ID is available.
+- Separate series and episode provider IDs in playback payloads.
+- Use direct TVDB or IMDb episode IDs for scrobbles without an ambiguous coordinate source.
+- Use only the series ID matching the selected coordinate provider when Kodi contains both TMDB and TVDB IDs.
+
 ## 1.3.0
 
 - Allow up to 45 seconds for TV metadata searches so slow TVDB provider responses do not cause Kodi read timeouts.

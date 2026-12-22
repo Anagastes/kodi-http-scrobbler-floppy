@@ -339,10 +339,10 @@ class FloppyClient:
             if value and value not in sources:
                 sources.append(value)
 
+        add(media.get("coordinate_source"))
         series_ids = media.get("series_ids") or {}
         for source in series_ids:
             add(source)
-        add(media.get("coordinate_source"))
         for source in media.get("provider_hints") or []:
             add(source)
         ids = media.get("ids") or {}
@@ -365,7 +365,7 @@ class FloppyClient:
         last_response = None
         last_error = None
         for source in self._episode_source_order(media):
-            if source in attempted:
+            if source in attempted or source not in ("tmdb", "tvdb", "manual"):
                 continue
             attempted.add(source)
             media_id = series_ids.get(source)
@@ -373,8 +373,6 @@ class FloppyClient:
                 target_source = source
                 target_id = str(media_id)
             else:
-                if source not in ("tmdb", "tvdb", "manual"):
-                    continue
                 try:
                     target = self._find_show(media, source)
                 except FloppyApiError as exc:
