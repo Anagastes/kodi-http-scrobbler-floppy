@@ -23,7 +23,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           REF="${{ github.event_name == 'pull_request' && github.base_ref || github.ref_name }}"
-          git clone --depth=1 --branch "$REF" "https://x-access-token:${GITHUB_TOKEN}@https://github.com{GITHUB_REPOSITORY}.git" .
+          git clone --depth=1 --branch "$REF" "https://x-access-token:${GITHUB_TOKEN}@https://github.com${GITHUB_REPOSITORY}.git" .
 
       - name: Set up Python
         uses: actions/setup-python@v5
