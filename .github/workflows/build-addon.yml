@@ -1,0 +1,77 @@
+name: Build addon
+
+on:
+  push:
+    tags:
+      - "v[0-9]*.[0-9]*.[0-9]*"
+      - "[0-9]*.[0-9]*.[0-9]*"
+  pull_request:
+    types: [closed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Test and package addon
+    if: ${{ github.event_name == 'push' || github.event.pull_request.merged == true }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name || github.repository }}
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install test dependencies
+        run: python -m pip install "requests==2.31.0"
+
+      - name: Run tests
+        run: python -m unittest discover -s tests -v
+
+      - name: Package addon
+        env:
+          BUILD_NAME: ${{ github.event_name == 'push' && github.ref_name || format('pr-{0}', github.event.pull_request.number) }}
+        run: |
+          python - <<'PY'
+          import os
+          import re
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+          from zipfile import ZIP_DEFLATED, ZipFile
+
+          root = Path("service.http-scrobbler-floppy")
+          if not root.is_dir():
+              raise SystemExit("Addon directory not found")
+          ET.parse(root / "addon.xml")
+
+          build_name = re.sub(r"[^A-Za-z0-9._-]+", "-", os.environ["BUILD_NAME"]).strip(".-")
+          output = Path("dist") / f"{build_name or 'addon'}.zip"
+          output.parent.mkdir(parents=True, exist_ok=True)
+          files = [
+              path
+              for path in root.rglob("*")
+              if path.is_file()
+              and "__pycache__" not in path.parts
+              and path.suffix not in {".pyc", ".pyo"}
+          ]
+          with ZipFile(output, "w", ZIP_DEFLATED) as archive:
+              for path in sorted(files):
+                  archive.write(path, path.as_posix())
+          print(output)
+          PY
+
+      - name: Upload addon artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: kodi-addon-${{ github.event_name == 'push' && github.ref_name || format('pr-{0}', github.event.pull_request.number) }}
+          path: dist/*.zip
+          if-no-files-found: error
+          retention-days: 30
