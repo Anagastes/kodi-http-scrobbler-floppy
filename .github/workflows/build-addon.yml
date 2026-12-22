@@ -1,4 +1,4 @@
-name: Build addon
+name: Build and release addon
 
 on:
   push:
@@ -10,11 +10,11 @@ on:
     branches: [main]
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
-    name: Test and package addon
+    name: Test, package and release addon
     if: ${{ github.event_name == 'push' || github.event.pull_request.merged == true }}
     runs-on: ubuntu-latest
     steps:
@@ -75,3 +75,10 @@ jobs:
           path: dist/*.zip
           if-no-files-found: error
           retention-days: 30
+
+      - name: Create GitHub Release
+        if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') }}
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.zip
+          generate_release_notes: true
