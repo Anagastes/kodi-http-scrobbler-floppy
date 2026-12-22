@@ -1,4 +1,4 @@
-name: Build addon
+name: Build and release addon
 
 on:
   push:
@@ -10,11 +10,11 @@ on:
     branches: [main]
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
-    name: Test and package addon
+    name: Test, package and release addon
     if: ${{ github.event_name == 'push' || github.event.pull_request.merged == true }}
     runs-on: ubuntu-latest
     steps:
@@ -38,11 +38,12 @@ jobs:
 
       - name: Package addon
         env:
-          BUILD_NAME: ${{ github.event_name == 'push' && github.ref_name || format('pr-{0}', github.event.pull_request.number) }}
+          IS_TAG: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') }}
+          TAG_NAME: ${{ github.ref_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           python - <<'PY'
           import os
-          import re
           import xml.etree.ElementTree as ET
           from pathlib import Path
           from zipfile import ZIP_DEFLATED, ZipFile
@@ -50,10 +51,25 @@ jobs:
           root = Path("service.http-scrobbler-floppy")
           if not root.is_dir():
               raise SystemExit("Addon directory not found")
-          ET.parse(root / "addon.xml")
 
-          build_name = re.sub(r"[^A-Za-z0-9._-]+", "-", os.environ["BUILD_NAME"]).strip(".-")
-          output = Path("dist") / f"{build_name or 'addon'}.zip"
+          addon_xml = ET.parse(root / "addon.xml").getroot()
+          addon_id = addon_xml.attrib.get("id", root.name)
+          addon_version = addon_xml.attrib.get("version")
+          if not addon_version:
+              raise SystemExit("Missing version attribute in addon.xml")
+
+          if os.environ.get("IS_TAG") == "true":
+              clean_tag = os.environ.get("TAG_NAME", "").lstrip("v")
+              if clean_tag != addon_version:
+                  raise SystemExit(
+                      f"Tag ({clean_tag}) does not match addon.xml version ({addon_version})"
+                  )
+              zip_name = f"{addon_id}-{addon_version}.zip"
+          else:
+              pr_num = os.environ.get("PR_NUMBER", "dev")
+              zip_name = f"{addon_id}-{addon_version}-pr-{pr_num}.zip"
+
+          output = Path("dist") / zip_name
           output.parent.mkdir(parents=True, exist_ok=True)
           files = [
               path
@@ -65,7 +81,7 @@ jobs:
           with ZipFile(output, "w", ZIP_DEFLATED) as archive:
               for path in sorted(files):
                   archive.write(path, path.as_posix())
-          print(output)
+          print(f"Created Kodi package: {output}")
           PY
 
       - name: Upload addon artifact
@@ -75,3 +91,10 @@ jobs:
           path: dist/*.zip
           if-no-files-found: error
           retention-days: 30
+
+      - name: Create GitHub Release
+        if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') }}
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.zip
+          generate_release_notes: true
