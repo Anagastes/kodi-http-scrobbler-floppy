@@ -90,30 +90,59 @@ def build_media(video_info: dict[str, Any], total_time: Any = None, current_time
     }
     if media_type == "episode":
         show = video_info.get("tvshow") or {}
-        show_ids = normalize_ids(show.get("uniqueid"), media_type)
+        series_ids = normalize_ids(show.get("uniqueid"), media_type)
         episode_ids = normalize_ids(video_info.get("uniqueid"), media_type)
+        direct_episode_ids = {
+            key: episode_ids[key] for key in ("tvdb", "imdb") if episode_ids.get(key)
+        }
         media.update({
-            "ids": show_ids or episode_ids,
+            "ids": series_ids or direct_episode_ids,
+            "series_ids": series_ids,
+            "episode_ids": episode_ids,
+            "provider_hints": [key for key in ("tmdb", "tvdb", "imdb") if episode_ids.get(key)],
             "series_title": video_info.get("showtitle"),
             "season_number": video_info.get("season"),
             "episode_number": video_info.get("episode"),
         })
-        if media["ids"].get("tmdb"):
+        if episode_ids.get("tvdb") and series_ids.get("tvdb"):
+            media["coordinate_source"] = "tvdb"
+        elif episode_ids.get("tmdb") and series_ids.get("tmdb"):
             media["coordinate_source"] = "tmdb"
-        elif media["ids"].get("tvdb"):
+        elif series_ids.get("tmdb"):
+            media["coordinate_source"] = "tmdb"
+        elif series_ids.get("tvdb"):
             media["coordinate_source"] = "tvdb"
     return media
 
 
-def _episode_fields(media: dict[str, Any]) -> dict[str, Any]:
+def _episode_fields(media: dict[str, Any], *, direct_episode: bool = False) -> dict[str, Any]:
     if media.get("media_type") != "episode":
         return {}
     return _compact({
         "series_title": media.get("series_title"),
         "season_number": media.get("season_number"),
         "episode_number": media.get("episode_number"),
-        "coordinate_source": media.get("coordinate_source"),
+        "coordinate_source": None if direct_episode else media.get("coordinate_source"),
     })
+
+
+def _coordinate_series_ids(media: dict[str, Any]) -> dict[str, str]:
+    series_ids = dict(media.get("series_ids") or {})
+    source = media.get("coordinate_source")
+    if source in ("tmdb", "tvdb") and series_ids.get(source):
+        return {source: series_ids[source]}
+    return series_ids
+
+
+def _scrobble_episode_ids(media: dict[str, Any]) -> tuple[dict[str, str], bool]:
+    series_ids = _coordinate_series_ids(media)
+    if series_ids:
+        return series_ids, False
+    episode_ids = media.get("episode_ids") or {}
+    direct_ids = {key: episode_ids[key] for key in ("tvdb", "imdb") if episode_ids.get(key)}
+    if direct_ids:
+        return direct_ids, True
+    return {}, False
 
 
 def build_scrobble_payload(media: dict[str, Any], event: str, played_at: str | None = None, score: int | None = None) -> dict[str, Any]:
@@ -127,16 +156,20 @@ def build_scrobble_payload(media: dict[str, Any], event: str, played_at: str | N
     }
     if event not in actions:
         raise ValueError(f"Unsupported scrobble event: {event}")
+    ids = dict(media.get("ids") or {})
+    direct_episode = False
+    if media.get("media_type") == "episode":
+        ids, direct_episode = _scrobble_episode_ids(media)
     payload: dict[str, Any] = {
         "action": actions[event],
         "media_type": media.get("media_type"),
-        "ids": dict(media.get("ids") or {}),
+        "ids": ids,
         "title": media.get("title"),
         "position_seconds": media.get("position_seconds"),
         "duration_seconds": media.get("duration_seconds"),
         "progress_percent": media.get("progress_percent"),
     }
-    payload.update(_episode_fields(media))
+    payload.update(_episode_fields(media, direct_episode=direct_episode))
     if event in ("stop", "end"):
         payload["completed"] = event == "end"
         payload["played_at"] = played_at
@@ -146,11 +179,14 @@ def build_scrobble_payload(media: dict[str, Any], event: str, played_at: str | N
 
 
 def build_progress_payload(media: dict[str, Any]) -> dict[str, Any] | None:
-    if media.get("position_seconds") is None or not media.get("ids"):
+    ids = dict(media.get("ids") or {})
+    if media.get("media_type") == "episode":
+        ids = _coordinate_series_ids(media)
+    if media.get("position_seconds") is None or not ids:
         return None
     payload: dict[str, Any] = {
         "media_type": media.get("media_type"),
-        "ids": dict(media.get("ids") or {}),
+        "ids": ids,
         "position_seconds": media.get("position_seconds"),
         "duration_seconds": media.get("duration_seconds"),
         "completed": False,
@@ -303,10 +339,10 @@ class FloppyClient:
             if value and value not in sources:
                 sources.append(value)
 
+        add(media.get("coordinate_source"))
         series_ids = media.get("series_ids") or {}
         for source in series_ids:
             add(source)
-        add(media.get("coordinate_source"))
         for source in media.get("provider_hints") or []:
             add(source)
         ids = media.get("ids") or {}
@@ -329,7 +365,7 @@ class FloppyClient:
         last_response = None
         last_error = None
         for source in self._episode_source_order(media):
-            if source in attempted:
+            if source in attempted or source not in ("tmdb", "tvdb", "manual"):
                 continue
             attempted.add(source)
             media_id = series_ids.get(source)
@@ -337,8 +373,6 @@ class FloppyClient:
                 target_source = source
                 target_id = str(media_id)
             else:
-                if source not in ("tmdb", "tvdb", "manual"):
-                    continue
                 try:
                     target = self._find_show(media, source)
                 except FloppyApiError as exc:
