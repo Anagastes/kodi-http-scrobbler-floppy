@@ -8,6 +8,10 @@ A separate **Rate on Floppy** context-menu entry for movies and episodes sends a
 
 No changes to Floppy are required.
 
+> [!IMPORTANT]  
+> However, for 100% functionality, an enhanced version is required which can also handle TVDB IDs on its own and offers better failover in this scenario. It’s currently still at the pull request stage. Hopefully not for much longer. https://github.com/dannyvfilms/Floppy/pull/2552
+
+
 ## Installation
 
 Install the ZIP archive in Kodi through **Settings → Add-ons → Install from ZIP file**, then enable unknown sources if Kodi asks for it.
