@@ -1,16 +1,16 @@
 # HTTP Scrobbler for Floppy
 
-Kodi 21 service addon for Floppy `v26.12.10`.
+Kodi 21 service addon for Floppy.
+
+> [!IMPORTANT]  
+> An enhanced version is required which can also handle TVDB IDs on its own and offers better failover in this scenario. It’s currently still at the pull request stage. Hopefully not for much longer. https://github.com/dannyvfilms/Floppy/pull/2647
+
+Until then, my branch can be used for the plugin.
+https://github.com/Anagastes/Floppy/tree/de93ba6da01575aa35740fe3a61c7e40df516baf
 
 It sends playback starts, pauses, resumes, stops, finished plays and seeks to Floppy. Periodic interval progress is optional and disabled by default. It can also ask for a 0–10 rating after playback and send that rating to Floppy.
 
 A separate **Rate on Floppy** context-menu entry for movies and episodes sends a manually selected 0–10 rating directly to Floppy. It reads the selected Kodi list item and, for episodes, the linked TV-show IDs from the Kodi library; it does not poll for rating changes.
-
-No changes to Floppy are required.
-
-> [!IMPORTANT]  
-> However, for 100% functionality, an enhanced version is required which can also handle TVDB IDs on its own and offers better failover in this scenario. It’s currently still at the pull request stage. Hopefully not for much longer. https://github.com/dannyvfilms/Floppy/pull/2552
-
 
 ## Installation
 
