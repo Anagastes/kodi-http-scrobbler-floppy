@@ -4,7 +4,7 @@ Kodi 21 service addon for Floppy `v26.12.10`.
 
 It sends playback starts, pauses, resumes, stops, finished plays and seeks to Floppy. Periodic interval progress is optional and disabled by default. It can also ask for a 0–10 rating after playback and send that rating to Floppy.
 
-A separate **Rate on Floppy** context-menu entry for movies and episodes sends a manually selected 0–10 rating directly to Floppy. It reads only the selected Kodi list item, does not access the Kodi database, and does not poll for rating changes.
+A separate **Rate on Floppy** context-menu entry for movies and episodes sends a manually selected 0–10 rating directly to Floppy. It reads the selected Kodi list item and, for episodes, the linked TV-show IDs from the Kodi library; it does not poll for rating changes.
 
 No changes to Floppy are required.
 
@@ -43,7 +43,7 @@ The API token needs the tracking scopes used by the integration: `scrobble:write
 
 Queued operations and manual ratings have stable `client_event_id`/`Idempotency-Key` values, so offline retries and repeated requests do not intentionally create duplicate plays.
 
-Kodi provider IDs are used when available. For episode requests, series IDs are preferred and season/episode numbers are included. The context-menu entry reads the selected list item only. Episode provider IDs are treated as hints, never as series IDs. If an episode has no series ID, the add-on searches Floppy across TMDB, TVDB, and manual sources in provider-hint order, honors the source returned by Floppy, and tries another source after a failed lookup or HTTP 404 response. Other Kodi provider IDs are handled through this title-based fallback. Ambiguous matches are rejected and written to the Kodi log. Automatic episode ratings use the same resolver and try the selected coordinate provider first; direct score writes are limited to TMDB, TVDB, and manual sources. Floppy v26.12.10 supports TV episode metadata for TMDB, TVDB, and manual sources; other provider IDs cannot be used directly as episode-score sources.
+Kodi provider IDs are used when available. For episode requests, series IDs are preferred and season/episode numbers are included. The context-menu entry reads the selected list item and resolves episode series IDs through Kodi's library when available. Episode provider IDs are treated as hints, never as series IDs. If an episode has no series ID, the add-on searches Floppy across TMDB, TVDB, and manual sources in provider-hint order, honors the source returned by Floppy, and tries another source after a failed lookup or HTTP 404 response. Other Kodi provider IDs are handled through this title-based fallback. Ambiguous matches are rejected and written to the Kodi log. Automatic episode ratings use the same resolver and try the selected coordinate provider first; direct score writes are limited to TMDB, TVDB, and manual sources. Floppy v26.12.10 supports TV episode metadata for TMDB, TVDB, and manual sources; other provider IDs cannot be used directly as episode-score sources.
 
 If a movie has no TMDB ID, the add-on tries to resolve one through Floppy's movie search. If a title cannot be resolved unambiguously, the rating is skipped and the error is written to the Kodi log.
 
