@@ -8,8 +8,8 @@ import xbmcgui
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from resources.lib.floppy_client import FloppyClient, normalize_base_url
-from resources.lib.utils import log_message
+from resources.lib.floppy_client import FloppyClient, normalize_base_url, normalize_ids
+from resources.lib.utils import jsonrpc_request, log_message
 
 
 def unique_ids(tag) -> dict:
@@ -22,6 +22,22 @@ def unique_ids(tag) -> dict:
         if value:
             ids[key] = value
     return ids
+
+
+def series_ids_from_tag(tag) -> dict:
+    try:
+        tvshow_id = tag.getTvShowId()
+        if not tvshow_id or int(tvshow_id) < 0:
+            return {}
+        result = jsonrpc_request(
+            "VideoLibrary.GetTVShowDetails",
+            {"tvshowid": tvshow_id, "properties": ["uniqueid"]},
+        ) or {}
+        show = result.get("tvshowdetails") or {}
+        return normalize_ids(show.get("uniqueid"), "episode")
+    except Exception as exception:
+        log_message(f"Could not read TV show IDs: {exception}", level=xbmc.LOGDEBUG)
+        return {}
 
 
 def media_from_listitem() -> dict | None:
@@ -45,7 +61,7 @@ def media_from_listitem() -> dict | None:
         return {
             "media_type": "episode",
             "ids": ids,
-            "series_ids": {},
+            "series_ids": series_ids_from_tag(tag),
             "provider_hints": [key for key in ("tmdb", "tvdb", "manual") if ids.get(key)],
             "title": title,
             "series_title": tag.getTVShowTitle(),

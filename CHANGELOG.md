@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.2
+
+- Load episode series IDs from the Kodi library for context-menu ratings.
+- Keep the title-based rating fallback when library IDs are unavailable.
+
 ## 1.3.1
 
 - Send automatic episode ratings through the dedicated episode-score endpoint used by the context menu.
