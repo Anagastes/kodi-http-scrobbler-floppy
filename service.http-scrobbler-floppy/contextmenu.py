@@ -26,8 +26,16 @@ def unique_ids(tag) -> dict:
 
 def series_ids_from_tag(tag) -> dict:
     try:
-        tvshow_id = tag.getTvShowId()
-        if not tvshow_id or int(tvshow_id) < 0:
+        episode_id = tag.getDbId()
+        if not episode_id or int(episode_id) < 1:
+            return {}
+        episode_result = jsonrpc_request(
+            "VideoLibrary.GetEpisodeDetails",
+            {"episodeid": episode_id, "properties": ["tvshowid"]},
+        ) or {}
+        episode = episode_result.get("episodedetails") or {}
+        tvshow_id = episode.get("tvshowid")
+        if not tvshow_id or int(tvshow_id) < 1:
             return {}
         result = jsonrpc_request(
             "VideoLibrary.GetTVShowDetails",
@@ -58,10 +66,21 @@ def media_from_listitem() -> dict | None:
         season = tag.getSeason()
         episode = tag.getEpisode()
         ids = unique_ids(tag)
+        series_ids = series_ids_from_tag(tag)
+        coordinate_source = None
+        if ids.get("tvdb") and series_ids.get("tvdb"):
+            coordinate_source = "tvdb"
+        elif ids.get("tmdb") and series_ids.get("tmdb"):
+            coordinate_source = "tmdb"
+        elif series_ids.get("tmdb"):
+            coordinate_source = "tmdb"
+        elif series_ids.get("tvdb"):
+            coordinate_source = "tvdb"
         return {
             "media_type": "episode",
             "ids": ids,
-            "series_ids": series_ids_from_tag(tag),
+            "series_ids": series_ids,
+            "coordinate_source": coordinate_source,
             "provider_hints": [key for key in ("tmdb", "tvdb", "manual") if ids.get(key)],
             "title": title,
             "series_title": tag.getTVShowTitle(),

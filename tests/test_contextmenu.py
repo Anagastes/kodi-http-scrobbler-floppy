@@ -5,7 +5,7 @@ import unittest
 
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 
 ADDON_DIR = Path(__file__).parents[1] / "service.http-scrobbler-floppy"
@@ -36,8 +36,8 @@ def load_contextmenu():
 
 
 class EpisodeTag:
-    def __init__(self, tvshow_id=42):
-        self.tvshow_id = tvshow_id
+    def __init__(self, episode_id=7):
+        self.episode_id = episode_id
 
     def getMediaType(self):
         return "episode"
@@ -54,8 +54,8 @@ class EpisodeTag:
     def getTVShowTitle(self):
         return "Example Show"
 
-    def getTvShowId(self):
-        return self.tvshow_id
+    def getDbId(self):
+        return self.episode_id
 
     def getUniqueID(self, key):
         return {"tvdb": "303821"}.get(key, "")
@@ -79,11 +79,14 @@ class ContextMenuRatingTests(unittest.TestCase):
         with patch.object(
             self.module,
             "jsonrpc_request",
-            return_value={
-                "tvshowdetails": {
-                    "uniqueid": {"tvdb": "81189", "tmdb": "1396"}
-                }
-            },
+            side_effect=[
+                {"episodedetails": {"tvshowid": 42}},
+                {
+                    "tvshowdetails": {
+                        "uniqueid": {"tmdb": "1396", "tvdb": "81189"}
+                    }
+                },
+            ],
         ) as rpc:
             media = self.module.media_from_listitem()
             result = client.execute({
@@ -94,9 +97,19 @@ class ContextMenuRatingTests(unittest.TestCase):
             })
 
         self.assertIs(result, response)
-        rpc.assert_called_once_with(
-            "VideoLibrary.GetTVShowDetails",
-            {"tvshowid": 42, "properties": ["uniqueid"]},
+        self.assertEqual(media["coordinate_source"], "tvdb")
+        self.assertEqual(
+            rpc.call_args_list,
+            [
+                call(
+                    "VideoLibrary.GetEpisodeDetails",
+                    {"episodeid": 7, "properties": ["tvshowid"]},
+                ),
+                call(
+                    "VideoLibrary.GetTVShowDetails",
+                    {"tvshowid": 42, "properties": ["uniqueid"]},
+                ),
+            ],
         )
         session.request.assert_called_once()
         args, kwargs = session.request.call_args
@@ -111,7 +124,7 @@ class ContextMenuRatingTests(unittest.TestCase):
 
     def test_episode_rating_keeps_fallback_without_library_show_id(self):
         sys.listitem = SimpleNamespace(
-            getVideoInfoTag=lambda: EpisodeTag(tvshow_id=-1),
+            getVideoInfoTag=lambda: EpisodeTag(episode_id=-1),
             getLabel=lambda: "Pilot",
         )
         with patch.object(self.module, "jsonrpc_request") as rpc:
@@ -119,6 +132,21 @@ class ContextMenuRatingTests(unittest.TestCase):
 
         self.assertEqual(media["series_ids"], {})
         rpc.assert_not_called()
+
+    def test_episode_rating_keeps_fallback_without_tvshow_id(self):
+        with patch.object(
+            self.module,
+            "jsonrpc_request",
+            return_value={"episodedetails": {}},
+        ) as rpc:
+            media = self.module.media_from_listitem()
+
+        self.assertEqual(media["series_ids"], {})
+        self.assertIsNone(media["coordinate_source"])
+        rpc.assert_called_once_with(
+            "VideoLibrary.GetEpisodeDetails",
+            {"episodeid": 7, "properties": ["tvshowid"]},
+        )
 
 
 if __name__ == "__main__":

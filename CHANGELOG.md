@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.3
+
+- Resolve context-menu episode series through Kodi's episode database ID and JSON-RPC library API.
+- Prefer the episode's coordinate provider when both TMDB and TVDB series IDs are available.
+- Keep the title-based rating fallback when library IDs are unavailable.
+
 ## 1.3.2
 
 - Load episode series IDs from the Kodi library for context-menu ratings.
