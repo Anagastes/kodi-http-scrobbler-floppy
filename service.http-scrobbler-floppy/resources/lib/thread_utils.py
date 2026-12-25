@@ -5,7 +5,7 @@ from typing import Callable
 
 
 class ThreadLoop(threading.Thread, ABC):
-    def __init__(self, wait_timeout: float = 1) -> None:
+    def __init__(self, wait_timeout: float = 0.1) -> None:
         super().__init__()
 
         self.wait_timeout = wait_timeout

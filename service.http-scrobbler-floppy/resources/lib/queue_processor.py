@@ -83,6 +83,28 @@ class Database:
             },
         )
 
+    def add_events_batch(self, operations: list[dict]) -> None:
+        """Insert multiple events in a single transaction for better performance."""
+        if not operations:
+            return
+        created_at = datetime.datetime.now().astimezone().isoformat()
+        rows = [
+            {
+                "session_id": op.get("session_id"),
+                "type": op.get("kind"),
+                "payload": json.dumps(op),
+                "created_at": created_at,
+                "status": Status.PENDING.value,
+            }
+            for op in operations
+        ]
+        with self.lock:
+            self.connection.executemany(
+                "INSERT INTO event_queue (session_id, type, payload, created_at, status) VALUES (:session_id, :type, :payload, :created_at, :status)",
+                rows,
+            )
+            self.connection.commit()
+
     def claim_next_event(self) -> QueueItem | None:
         rows = self.execute_read_query(
             "SELECT id, payload FROM event_queue WHERE status = :status ORDER BY id ASC LIMIT 1",
@@ -136,11 +158,14 @@ class QueueHandler(ThreadLoop):
         self.settings = Settings()
 
     def loop(self) -> bool:
-        return max(
-            self.process_input_queue(),
-            self.process_request_queue(),
-            self.process_response_queue(),
-        )
+        processed = False
+        if self.process_input_queue():
+            processed = True
+        if self.process_request_queue_batch():
+            processed = True
+        if self.process_response_queue():
+            processed = True
+        return processed
 
     def on_start(self) -> None:
         if self.settings.retry_unfinished_on_startup:
@@ -155,12 +180,17 @@ class QueueHandler(ThreadLoop):
         self.input_queue.put(operation)
 
     def process_input_queue(self) -> bool:
-        try:
-            operation = self.input_queue.get_nowait()
-            self.database.add_event(operation)
+        """Drain all pending operations from the input queue in one batch."""
+        operations = []
+        while True:
+            try:
+                operations.append(self.input_queue.get_nowait())
+            except queue.Empty:
+                break
+        if operations:
+            self.database.add_events_batch(operations)
             return True
-        except queue.Empty:
-            return False
+        return False
 
     def process_request_queue(self) -> bool:
         queue_item = self.database.claim_next_event()
@@ -169,21 +199,46 @@ class QueueHandler(ThreadLoop):
         self.request_queue.put(queue_item)
         return True
 
+    def process_request_queue_batch(self, batch_size: int = 10) -> int:
+        """Claim up to batch_size pending events and enqueue them for the HTTP worker."""
+        claimed = 0
+        for _ in range(batch_size):
+            queue_item = self.database.claim_next_event()
+            if not queue_item:
+                break
+            self.request_queue.put(queue_item)
+            claimed += 1
+        return claimed
+
     def process_response_queue(self) -> bool:
-        try:
-            queue_item = self.response_queue.get_nowait()
-            if queue_item.status == Status.DONE:
-                self.database.mark_as_done(queue_item.id)
-                if self.settings.mark_events_as_skipped_on_stop:
-                    operation = queue_item.operation
-                    session_id = operation.get("session_id")
-                    if operation.get("event") in (EventType.STOP.value, EventType.END.value) and session_id:
-                        self.database.mark_as_skipped(session_id, queue_item.id)
-            else:
-                self.database.mark_as_failed(queue_item.id)
-            return True
-        except queue.Empty:
+        """Drain all responses in one batch for better performance."""
+        items = []
+        while True:
+            try:
+                items.append(self.response_queue.get_nowait())
+            except queue.Empty:
+                break
+        if not items:
             return False
+        with self.database.lock:
+            for queue_item in items:
+                if queue_item.status == Status.DONE:
+                    self.database.connection.execute("DELETE FROM event_queue WHERE id = :id", {"id": queue_item.id})
+                    if self.settings.mark_events_as_skipped_on_stop:
+                        operation = queue_item.operation
+                        session_id = operation.get("session_id")
+                        if operation.get("event") in (EventType.STOP.value, EventType.END.value) and session_id:
+                            self.database.connection.execute(
+                                "UPDATE event_queue SET status = :status WHERE session_id = :session_id AND id < :before_id",
+                                {"status": Status.SKIPPED.value, "session_id": session_id, "before_id": queue_item.id},
+                            )
+                else:
+                    self.database.connection.execute(
+                        "UPDATE event_queue SET status = :status WHERE id = :id",
+                        {"status": Status.FAILED.value, "id": queue_item.id},
+                    )
+            self.database.connection.commit()
+        return True
 
 
 class HTTPWorker(ThreadLoop):
@@ -196,16 +251,19 @@ class HTTPWorker(ThreadLoop):
     def loop(self) -> bool:
         if not self.client.base_url or not self.client.api_key:
             return False
-        try:
-            queue_item = self.request_queue.get_nowait()
+        processed = False
+        while True:
+            try:
+                queue_item = self.request_queue.get_nowait()
+            except queue.Empty:
+                break
             if self.process_request(queue_item.operation):
                 queue_item.status = Status.DONE
             else:
                 queue_item.status = Status.FAILED
             self.response_queue.put(queue_item)
-            return True
-        except queue.Empty:
-            return False
+            processed = True
+        return processed
 
     def process_request(self, operation: dict) -> bool:
         kind = operation.get("kind")
