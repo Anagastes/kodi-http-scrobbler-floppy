@@ -3,7 +3,7 @@
 Kodi 21 service addon for Floppy.
 
 > [!IMPORTANT]  
-> An enhanced version is required which can also handle TVDB IDs on its own and offers better failover in this scenario. It’s currently still at the pull request stage. Hopefully not for much longer. https://github.com/dannyvfilms/Floppy/pull/2647
+> An enhanced version is required which can also handle TVDB IDs on its own and offers better failover in this scenario. It’s currently still at the pull request stage. Hopefully not for much longer. [https://github.com/dannyvfilms/Floppy/pull/2647](https://github.com/dannyvfilms/Floppy/pull/2648)
 
 Until then, my branch can be used for the plugin.
 https://github.com/Anagastes/Floppy/tree/de93ba6da01575aa35740fe3a61c7e40df516baf
