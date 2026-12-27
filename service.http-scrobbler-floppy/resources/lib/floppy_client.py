@@ -49,7 +49,7 @@ def normalize_ids(raw: Any, media_type: str) -> dict[str, str]:
     elif value.isdigit() and media_type == "movie":
         result["tmdb"] = value
     elif value.isdigit() and media_type == "episode":
-        result["tmdb"] = value
+        result["unknown"] = value
     return result
 
 
