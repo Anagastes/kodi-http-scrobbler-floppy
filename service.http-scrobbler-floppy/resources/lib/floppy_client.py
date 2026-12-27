@@ -302,24 +302,24 @@ class FloppyClient:
             pass
         return None
 
+    def _ensure_coordinate_source(self, payload: dict[str, Any]) -> None:
+        """Query Floppy for the preferred provider when both IDs are present."""
+        if payload.get("media_type") != "episode" or payload.get("coordinate_source"):
+            return
+        ids = payload.get("ids") or {}
+        tmdb_id = ids.get("tmdb")
+        if tmdb_id:
+            preferred = self.get_preferred_provider(str(tmdb_id))
+            if preferred in ("tmdb", "tvdb"):
+                payload["coordinate_source"] = preferred
+
     def execute(self, operation: dict[str, Any]) -> Any:
         kind = operation.get("kind")
         operation_id = str(operation.get("id"))
         if kind == "scrobble":
             payload = dict(operation.get("payload") or {})
             payload["client_event_id"] = operation_id
-            # If both TMDB and TVDB IDs are present but no coordinate_source,
-            # query Floppy for the user's preferred provider.
-            if (
-                payload.get("media_type") == "episode"
-                and not payload.get("coordinate_source")
-            ):
-                ids = payload.get("ids") or {}
-                tmdb_id = ids.get("tmdb")
-                if tmdb_id:
-                    preferred = self.get_preferred_provider(str(tmdb_id))
-                    if preferred in ("tmdb", "tvdb"):
-                        payload["coordinate_source"] = preferred
+            self._ensure_coordinate_source(payload)
             # Episode scrobbles resolve TVDB/TMDB coordinates server-side;
             # the 10 s default cuts them off mid-resolve.
             timeout = (
@@ -337,6 +337,7 @@ class FloppyClient:
         if kind == "progress":
             payload = dict(operation.get("payload") or {})
             payload["client_event_id"] = operation_id
+            self._ensure_coordinate_source(payload)
             return self.request(
                 "PUT", "/playback/progress/", payload, idempotency_key=operation_id
             )
