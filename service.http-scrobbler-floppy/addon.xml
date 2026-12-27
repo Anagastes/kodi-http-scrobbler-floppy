@@ -19,12 +19,6 @@
         <summary lang="de_DE">Kodi-Wiedergabe und Ratings an Floppy übertragen</summary>
         <description lang="en_GB">Kodi 21 service addon for Floppy. Sends playback progress, scrobbles and ratings through the Floppy API without modifying Floppy.</description>
         <description lang="de_DE">Kodi-21-Service-Addon für Floppy. Sendet Wiedergabefortschritt, Scrobbles und Ratings über die Floppy-API ohne Floppy-Anpassung.</description>
-        <news>v1.3.5
-- Episode scrobbles now use the longer provider-resolution timeout instead of the 10 s default, preventing premature failures during slow TVDB/TMDB lookups
-- Resume now refreshes the playback position before sending, avoiding a stale position after pause
-1.3.4
-- Improve seek update handling: batch queue processing and reduce database lock contention for smoother playback progress updates.
-1.3.3
-- Fix context-menu episode ratings by resolving the TV show through Kodi's documented episode database ID and library API.</news>
+        <news>1.3.5: Episode scrobbles now use the longer provider-resolution timeout. Resume now refreshes playback position before sending. v1.3.4: Improve seek update handling. v1.3.3: Fix context-menu episode ratings.</news>
     </extension>
 </addon>
