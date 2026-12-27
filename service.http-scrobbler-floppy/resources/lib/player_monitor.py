@@ -12,11 +12,15 @@ import xbmcvfs
 from pathlib import Path
 
 from resources.lib.enums import EventType
-from resources.lib.floppy_client import build_media, build_progress_payload, build_scrobble_payload, normalize_base_url
+from resources.lib.floppy_client import (
+    build_media,
+    build_progress_payload,
+    build_scrobble_payload,
+    normalize_base_url,
+)
 from resources.lib.queue_processor import QueueProcessor
 from resources.lib.thread_utils import Timer
 from resources.lib.utils import jsonrpc_request, show_message, log_message
-
 
 SEEK_END_GRACE_SECONDS = 5
 
@@ -43,9 +47,15 @@ class PlayerMonitor(xbmc.Player):
         client = self.queue_processor.http_worker.client
         client.base_url = normalize_base_url(self.settings.getString("url"))
         client.api_key = (self.settings.getString("api_key") or "").strip()
-        self.queue_processor.queue_handler.settings.retry_unfinished_on_startup = self.settings.getBool("errorhandling.retry_unfinished_on_startup")
-        self.queue_processor.queue_handler.settings.retry_failed_on_startup = self.settings.getBool("errorhandling.retry_failed_on_startup")
-        self.queue_processor.queue_handler.settings.mark_events_as_skipped_on_stop = self.settings.getBool("errorhandling.mark_events_as_skipped_on_stop")
+        self.queue_processor.queue_handler.settings.retry_unfinished_on_startup = (
+            self.settings.getBool("errorhandling.retry_unfinished_on_startup")
+        )
+        self.queue_processor.queue_handler.settings.retry_failed_on_startup = (
+            self.settings.getBool("errorhandling.retry_failed_on_startup")
+        )
+        self.queue_processor.queue_handler.settings.mark_events_as_skipped_on_stop = (
+            self.settings.getBool("errorhandling.mark_events_as_skipped_on_stop")
+        )
         self.configuration_notice_shown = False
         if self.interval_timer:
             self.start_interval_timer()
@@ -94,7 +104,14 @@ class PlayerMonitor(xbmc.Player):
             return None
         return rating
 
-    def operation(self, kind: str, event_type: EventType, media: dict, payload: dict | None = None, score: int | None = None) -> dict:
+    def operation(
+        self,
+        kind: str,
+        event_type: EventType,
+        media: dict,
+        payload: dict | None = None,
+        score: int | None = None,
+    ) -> dict:
         return {
             "id": str(uuid.uuid4()),
             "session_id": self.session_id,
@@ -122,28 +139,65 @@ class PlayerMonitor(xbmc.Player):
             payload = build_progress_payload(media)
             if not payload:
                 return
-            self.queue_processor.queue_handler.add_event(self.operation("progress", event_type, media, payload))
+            self.queue_processor.queue_handler.add_event(
+                self.operation("progress", event_type, media, payload)
+            )
             return
         rating = self.rating_for_event(event_type, media)
         played_at = None
         if event_type in (EventType.STOP, EventType.END):
             played_at = datetime.datetime.now().astimezone().isoformat()
         payload = build_scrobble_payload(media, event_type.value, played_at=played_at)
-        self.queue_processor.queue_handler.add_event(self.operation("scrobble", event_type, media, payload))
+        self.queue_processor.queue_handler.add_event(
+            self.operation("scrobble", event_type, media, payload)
+        )
         if rating is not None:
-            rating_kind = "movie_rating" if media.get("media_type") == "movie" else "episode_rating"
-            self.queue_processor.queue_handler.add_event(self.operation(rating_kind, event_type, media, score=rating))
+            rating_kind = (
+                "movie_rating"
+                if media.get("media_type") == "movie"
+                else "episode_rating"
+            )
+            self.queue_processor.queue_handler.add_event(
+                self.operation(rating_kind, event_type, media, score=rating)
+            )
 
     def fetch_video_info(self) -> dict | None:
         try:
-            video_info = (jsonrpc_request("Player.GetItem", {"playerid": 1, "properties": ["tvshowid", "showtitle", "season", "episode", "firstaired", "premiered", "year", "uniqueid"]}) or {}).get("item")
+            video_info = (
+                jsonrpc_request(
+                    "Player.GetItem",
+                    {
+                        "playerid": 1,
+                        "properties": [
+                            "tvshowid",
+                            "showtitle",
+                            "season",
+                            "episode",
+                            "firstaired",
+                            "premiered",
+                            "year",
+                            "uniqueid",
+                        ],
+                    },
+                )
+                or {}
+            ).get("item")
         except Exception:
             video_info = None
         if not video_info or not isinstance(video_info, dict):
             return None
         if video_info.get("type") == "episode":
             try:
-                video_info["tvshow"] = (jsonrpc_request("VideoLibrary.GetTVShowDetails", {"tvshowid": video_info.get("tvshowid"), "properties": ["uniqueid"]}) or {}).get("tvshowdetails")
+                video_info["tvshow"] = (
+                    jsonrpc_request(
+                        "VideoLibrary.GetTVShowDetails",
+                        {
+                            "tvshowid": video_info.get("tvshowid"),
+                            "properties": ["uniqueid"],
+                        },
+                    )
+                    or {}
+                ).get("tvshowdetails")
             except Exception:
                 video_info["tvshow"] = None
         return video_info
@@ -202,6 +256,7 @@ class PlayerMonitor(xbmc.Player):
     def onPlayBackResumed(self) -> None:
         if not self.video_info:
             return
+        self.update_time()
         self.send_request(EventType.RESUME)
         self.start_interval_timer()
 
