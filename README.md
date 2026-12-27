@@ -3,10 +3,7 @@
 Kodi 21 service addon for Floppy.
 
 > [!IMPORTANT]  
-> An enhanced version is required which can also handle TVDB IDs on its own and offers better failover in this scenario. It’s currently still at the pull request stage. Hopefully not for much longer. https://github.com/dannyvfilms/Floppy/pull/2648
-
-Until then, my branch can be used for the plugin.
-https://github.com/Anagastes/Floppy/tree/de93ba6da01575aa35740fe3a61c7e40df516baf
+> This version requires the provider-aware Floppy API from [dannyvfilms/Floppy PR #2648](https://github.com/dannyvfilms/Floppy/pull/2648). It uses the new `GET /api/v1/provider-preference/` endpoint to determine the correct `coordinate_source` when both TMDB and TVDB IDs are available.
 
 It sends playback starts, pauses, resumes, stops, finished plays and seeks to Floppy. Periodic interval progress is optional and disabled by default. It can also ask for a 0–10 rating after playback and send that rating to Floppy.
 
@@ -25,7 +22,26 @@ Install the ZIP archive in Kodi through **Settings → Add-ons → Install from 
 
 Event-driven updates are enabled by default. To also send periodic progress updates, enable **Periodic progress updates (optional)** and set the interval in seconds. You can use event-driven updates alone, periodic updates alone by disabling the individual event toggles, or both together.
 
-The API token needs the tracking scopes used by the integration: `scrobble:write`, `progress:write`, `watchlist:write`, and `catalog:read` for movie-rating lookup. A legacy full-access user token also works.
+The API token needs the tracking scopes used by the integration: `scrobble:write`, `progress:write`, `watchlist:write`, and `catalog:read` for movie-rating lookup. The provider-preference endpoint accepts any valid scope. A legacy full-access user token also works.
+
+## How it works
+
+### Provider-aware coordinate source
+
+When a TV show has both TMDB and TVDB IDs in the Kodi library, the add-on queries Floppy to determine which provider is primary:
+
+```
+GET /api/v1/provider-preference/?tmdb=<tmdb_series_id>
+→ {"preferred_provider": "tmdb" | "tvdb"}
+```
+
+The response is used as the `coordinate_source` field in both scrobble (`POST /api/v1/scrobble/`) and progress (`PUT /api/v1/playback/progress/`) requests. This ensures Floppy can uniquely resolve the episode without ambiguity (HTTP 409).
+
+If only one provider ID is available (pure TVDB or pure TMDB payload), no preference query is made — the add-on sends the ID directly.
+
+### Debug payload logging
+
+Enable **Debug payload logging** in the add-on settings to log the full JSON payload sent to Floppy in the Kodi log. Useful for troubleshooting provider resolution issues.
 
 ## Floppy API mapping
 
@@ -36,6 +52,7 @@ The API token needs the tracking scopes used by the integration: `scrobble:write
 | Stop | `POST /api/v1/scrobble/` with `action: stop`, `completed: false` |
 | End | `POST /api/v1/scrobble/` with `action: stop`, `completed: true` |
 | Seek / interval | `PUT /api/v1/playback/progress/` |
+| Provider preference lookup | `GET /api/v1/provider-preference/?tmdb=<id>` |
 | Episode rating after playback | `PATCH /api/v1/media/tv/{source}/{id}/{season}/episodes/{episode}/score/`, like the context menu |
 | Movie rating after playback | `PATCH /api/v1/media/movie/tmdb/{id}/`, with a create fallback when the movie is not tracked yet |
 | Manual movie rating | `PATCH /api/v1/media/movie/tmdb/{id}/`, with a create fallback when the movie is not tracked yet |
@@ -49,7 +66,9 @@ If a movie has no TMDB ID, the add-on tries to resolve one through Floppy's movi
 
 ## Error handling
 
-Playback requests are stored in the add-on profile's `queue.db`. Unfinished requests are retried at startup by default. Failed requests can optionally be retried as well. The skip-after-stop/end option prevents older queued events from being sent after a final stop or end event. Context-menu ratings are sent immediately and are not queued. TV metadata searches use a minimum timeout of 45 seconds because TVDB provider lookups can be slow; playback, progress, and rating requests retain the 10-second timeout.
+Playback requests are stored in the add-on profile's `queue.db`. Unfinished requests are retried at startup by default. Failed requests can optionally be retried as well. The skip-after-stop/end option prevents older queued events from being sent after a final stop or end event. Context-menu ratings are sent immediately and are not queued. TV metadata searches use a minimum timeout of 45 seconds because TVDB provider lookups can be slow; playback, progress, and rating requests retain the 10-second timeout. Provider-preference lookups use a 5-second timeout and fail silently (the request proceeds without `coordinate_source`).
+
+If Floppy returns HTTP 409 `ambiguous_episode`, the ID chain could not be uniquely resolved. Check that the series has consistent TMDB and TVDB IDs in both Kodi and Floppy.
 
 ## Sources
 
