@@ -68,8 +68,9 @@ class EpisodePayloadTests(unittest.TestCase):
 
         payload = floppy_client.build_scrobble_payload(media, "end")
 
-        self.assertEqual(payload["ids"], {"tvdb": "81189"})
-        self.assertEqual(payload["coordinate_source"], "tvdb")
+        # Both providers present → no coordinate_source, all series IDs sent
+        self.assertEqual(payload["ids"], {"tvdb": "81189", "tmdb": "1396"})
+        self.assertNotIn("coordinate_source", payload)
         self.assertTrue(payload["completed"])
 
     def test_tvdb_v4_uses_series_id_not_episode_id(self):
@@ -80,8 +81,12 @@ class EpisodePayloadTests(unittest.TestCase):
 
         payload = floppy_client.build_scrobble_payload(media, "end")
 
-        self.assertEqual(payload["ids"], {"tvdb": "451479"})
-        self.assertEqual(payload["coordinate_source"], "tvdb")
+        # Multiple providers present → no coordinate_source, all series IDs sent
+        self.assertEqual(
+            payload["ids"],
+            {"imdb": "tt32766897", "tmdb": "259140", "tvdb": "451479"},
+        )
+        self.assertNotIn("coordinate_source", payload)
         self.assertNotIn("10625697", str(payload["ids"]))
 
     def test_series_fallback_uses_only_the_coordinate_provider(self):
@@ -93,10 +98,11 @@ class EpisodePayloadTests(unittest.TestCase):
         scrobble = floppy_client.build_scrobble_payload(media, "stop")
         progress = floppy_client.build_progress_payload(media)
 
-        self.assertEqual(scrobble["ids"], {"tmdb": "1396"})
-        self.assertEqual(scrobble["coordinate_source"], "tmdb")
-        self.assertEqual(progress["ids"], {"tmdb": "1396"})
-        self.assertEqual(progress["coordinate_source"], "tmdb")
+        # Both providers present → no coordinate_source, all series IDs sent
+        self.assertEqual(scrobble["ids"], {"tmdb": "1396", "tvdb": "81189"})
+        self.assertNotIn("coordinate_source", scrobble)
+        self.assertEqual(progress["ids"], {"tmdb": "1396", "tvdb": "81189"})
+        self.assertNotIn("coordinate_source", progress)
 
     def test_tmdb_episode_id_is_not_used_as_a_series_id(self):
         media = self.media(episode_ids={"tmdb": "12345"})
