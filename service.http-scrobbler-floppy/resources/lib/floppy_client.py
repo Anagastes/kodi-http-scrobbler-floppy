@@ -109,7 +109,12 @@ def build_media(
                 "episode_number": video_info.get("episode"),
             }
         )
-        if episode_ids.get("tvdb") and series_ids.get("tvdb"):
+        has_tvdb = bool(series_ids.get("tvdb"))
+        has_tmdb = bool(series_ids.get("tmdb"))
+        if has_tvdb and has_tmdb:
+            # Both providers present → no coordinate_source, let Floppy decide
+            pass
+        elif episode_ids.get("tvdb") and series_ids.get("tvdb"):
             media["coordinate_source"] = "tvdb"
         elif episode_ids.get("tmdb") and series_ids.get("tmdb"):
             media["coordinate_source"] = "tmdb"

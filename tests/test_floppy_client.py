@@ -133,6 +133,18 @@ class EpisodePayloadTests(unittest.TestCase):
         self.assertEqual(payload["ids"], {"unknown": "48866"})
         self.assertNotIn("coordinate_source", payload)
 
+    def test_both_providers_present_sends_no_coordinate_source(self):
+        media = self.media(
+            show_ids={"tmdb": "48866", "tvdb": "268592"},
+            episode_ids={"tmdb": "1269687", "tvdb": "5947380"},
+        )
+
+        payload = floppy_client.build_scrobble_payload(media, "start")
+
+        self.assertNotIn("coordinate_source", payload)
+        self.assertIn("tmdb", payload["ids"])
+        self.assertIn("tvdb", payload["ids"])
+
 
 class EpisodeRatingTests(unittest.TestCase):
     def test_execute_uses_dedicated_episode_score_endpoint(self):
