@@ -173,3 +173,7 @@ msgstr ""
 msgctxt "#32043"
 msgid "Could not send rating to Floppy"
 msgstr ""
+
+msgctxt "#32044"
+msgid "Debug: Log payloads"
+msgstr ""

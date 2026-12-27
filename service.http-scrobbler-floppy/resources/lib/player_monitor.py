@@ -47,6 +47,7 @@ class PlayerMonitor(xbmc.Player):
         client = self.queue_processor.http_worker.client
         client.base_url = normalize_base_url(self.settings.getString("url"))
         client.api_key = (self.settings.getString("api_key") or "").strip()
+        client.debug = self.settings.getBool("debug.payload_logging")
         self.queue_processor.queue_handler.settings.retry_unfinished_on_startup = (
             self.settings.getBool("errorhandling.retry_unfinished_on_startup")
         )

@@ -242,11 +242,13 @@ class FloppyClient:
         api_key: str = "",
         timeout: int = 10,
         session: Any = None,
+        debug: bool = False,
     ) -> None:
         self.base_url = normalize_base_url(base_url)
         self.api_key = api_key
         self.timeout = timeout
         self.session = session or requests.Session()
+        self.debug = debug
 
     def request(
         self,
@@ -259,6 +261,12 @@ class FloppyClient:
     ) -> Any:
         if not self.base_url:
             raise FloppyApiError("Floppy URL is not configured")
+        if self.debug and payload:
+            import xbmc
+            xbmc.log(
+                msg=f"HTTP Scrobbler for Floppy: DEBUG Payload {method} {path}: {payload}",
+                level=xbmc.LOGDEBUG,
+            )
         headers = {"Accept": "application/json"}
         if self.api_key:
             headers["X-API-Key"] = self.api_key
