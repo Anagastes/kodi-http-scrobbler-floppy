@@ -286,12 +286,40 @@ class FloppyClient:
             timeout=self.timeout if timeout is None else timeout,
         )
 
+    def get_preferred_provider(self, tmdb_id: str) -> str | None:
+        """Query Floppy for the user's preferred provider for a TMDB show ID."""
+        try:
+            response = self.request(
+                "GET",
+                "/provider-preference/",
+                params={"tmdb": tmdb_id},
+                timeout=5,
+            )
+            if response.status_code == 200:
+                data = _response_json(response)
+                return data.get("preferred_provider")
+        except Exception:
+            pass
+        return None
+
     def execute(self, operation: dict[str, Any]) -> Any:
         kind = operation.get("kind")
         operation_id = str(operation.get("id"))
         if kind == "scrobble":
             payload = dict(operation.get("payload") or {})
             payload["client_event_id"] = operation_id
+            # If both TMDB and TVDB IDs are present but no coordinate_source,
+            # query Floppy for the user's preferred provider.
+            if (
+                payload.get("media_type") == "episode"
+                and not payload.get("coordinate_source")
+            ):
+                ids = payload.get("ids") or {}
+                tmdb_id = ids.get("tmdb")
+                if tmdb_id:
+                    preferred = self.get_preferred_provider(str(tmdb_id))
+                    if preferred in ("tmdb", "tvdb"):
+                        payload["coordinate_source"] = preferred
             # Episode scrobbles resolve TVDB/TMDB coordinates server-side;
             # the 10 s default cuts them off mid-resolve.
             timeout = (
