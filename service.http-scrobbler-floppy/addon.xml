@@ -17,8 +17,8 @@
         <platform>all</platform>
         <summary lang="en_GB">Scrobble Kodi playback and ratings to Floppy</summary>
         <summary lang="de_DE">Kodi-Wiedergabe und Ratings an Floppy übertragen</summary>
-        <description lang="en_GB">Kodi 21 service addon for Floppy v26.12.10. Sends playback progress, scrobbles and ratings through the Floppy API without modifying Floppy.</description>
-        <description lang="de_DE">Kodi-21-Service-Addon für Floppy v26.12.10. Sendet Wiedergabefortschritt, Scrobbles und Ratings über die Floppy-API ohne Floppy-Anpassung.</description>
+        <description lang="en_GB">Kodi 21 service addon for Floppy. Sends playback progress, scrobbles and ratings through the Floppy API without modifying Floppy.</description>
+        <description lang="de_DE">Kodi-21-Service-Addon für Floppy. Sendet Wiedergabefortschritt, Scrobbles und Ratings über die Floppy-API ohne Floppy-Anpassung.</description>
         <news>v1.3.5
 - Episode scrobbles now use the longer provider-resolution timeout instead of the 10 s default, preventing premature failures during slow TVDB/TMDB lookups
 - Resume now refreshes the playback position before sending, avoiding a stale position after pause
