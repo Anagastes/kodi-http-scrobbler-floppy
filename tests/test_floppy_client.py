@@ -189,5 +189,126 @@ class EpisodeRatingTests(unittest.TestCase):
         self.assertEqual(session.request.call_count, 1)
 
 
+class ProgressCoordinateSourceTests(unittest.TestCase):
+    def _make_client(self, preferred_provider="tvdb"):
+        response = SimpleNamespace(status_code=200)
+        pref_response = SimpleNamespace(
+            status_code=200, json=lambda: {"preferred_provider": preferred_provider}
+        )
+        session = SimpleNamespace(
+            request=Mock(side_effect=[pref_response, response])
+        )
+        client = floppy_client.FloppyClient(
+            base_url="http://floppy", api_key="token", session=session
+        )
+        return client, session
+
+    def test_progress_query_sets_coordinate_source_when_both_ids_present(self):
+        client, session = self._make_client(preferred_provider="tvdb")
+        operation = {
+            "id": "seek-1",
+            "kind": "progress",
+            "payload": {
+                "media_type": "episode",
+                "ids": {"tmdb": "48866", "tvdb": "268592"},
+                "season_number": 4,
+                "episode_number": 10,
+                "position_seconds": 1200,
+            },
+        }
+
+        client.execute(operation)
+
+        # First call: provider-preference query, second call: progress PUT
+        self.assertEqual(session.request.call_count, 2)
+        pref_args, pref_kwargs = session.request.call_args_list[0]
+        self.assertEqual(pref_args[0], "GET")
+        self.assertIn("provider-preference", pref_args[1])
+        self.assertEqual(pref_kwargs["params"], {"tmdb": "48866"})
+
+        progress_args, progress_kwargs = session.request.call_args_list[1]
+        self.assertEqual(progress_args[0], "PUT")
+        self.assertIn("playback/progress", progress_args[1])
+        self.assertEqual(progress_kwargs["json"]["coordinate_source"], "tvdb")
+
+    def test_progress_skips_query_when_coordinate_source_already_set(self):
+        response = SimpleNamespace(status_code=200)
+        session = SimpleNamespace(request=Mock(return_value=response))
+        client = floppy_client.FloppyClient(
+            base_url="http://floppy", api_key="token", session=session
+        )
+        operation = {
+            "id": "seek-2",
+            "kind": "progress",
+            "payload": {
+                "media_type": "episode",
+                "ids": {"tmdb": "48866", "tvdb": "268592"},
+                "coordinate_source": "tmdb",
+                "season_number": 4,
+                "episode_number": 10,
+                "position_seconds": 1200,
+            },
+        }
+
+        client.execute(operation)
+
+        # Only one call: progress PUT, no provider-preference query
+        self.assertEqual(session.request.call_count, 1)
+        args, kwargs = session.request.call_args
+        self.assertEqual(args[0], "PUT")
+        self.assertEqual(kwargs["json"]["coordinate_source"], "tmdb")
+
+    def test_progress_queries_when_only_tmdb_id_present_no_coordinate_source(self):
+        response = SimpleNamespace(status_code=200)
+        pref_response = SimpleNamespace(
+            status_code=200, json=lambda: {"preferred_provider": "tmdb"}
+        )
+        session = SimpleNamespace(
+            request=Mock(side_effect=[pref_response, response])
+        )
+        client = floppy_client.FloppyClient(
+            base_url="http://floppy", api_key="token", session=session
+        )
+        operation = {
+            "id": "seek-3",
+            "kind": "progress",
+            "payload": {
+                "media_type": "episode",
+                "ids": {"tmdb": "48866"},
+                "season_number": 4,
+                "episode_number": 10,
+                "position_seconds": 1200,
+            },
+        }
+
+        client.execute(operation)
+
+        # tmdb_id is present, so provider-preference is queried even though
+        # only TMDB is in ids. In practice build_media() would have already
+        # set coordinate_source="tmdb" in this case, so this is a fallback.
+        self.assertEqual(session.request.call_count, 2)
+
+    def test_progress_skips_query_for_movie(self):
+        response = SimpleNamespace(status_code=200)
+        session = SimpleNamespace(request=Mock(return_value=response))
+        client = floppy_client.FloppyClient(
+            base_url="http://floppy", api_key="token", session=session
+        )
+        operation = {
+            "id": "seek-4",
+            "kind": "progress",
+            "payload": {
+                "media_type": "movie",
+                "ids": {"tmdb": "603"},
+                "position_seconds": 1200,
+            },
+        }
+
+        client.execute(operation)
+
+        # Only one call: progress PUT, no provider-preference query for movies
+        self.assertEqual(session.request.call_count, 1)
+
+
 if __name__ == "__main__":
     unittest.main()
