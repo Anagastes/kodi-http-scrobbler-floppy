@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.3.8
+
+### Fixed
+
+• Prune payload["ids"] to the resolved coordinate_source provider after querying GET /api/v1/provider-preference/, preventing start and pause scrobbles from being silently dropped on multi-ID shows (such as anime) when Floppy's episode cross-mapping diverges.
+• Add an automatic single-retry fallback on HTTP 409 (ambiguous_episode) for POST /scrobble/ and PUT /playback/progress/ requests containing multiple provider IDs, retrying with only {coordinate_source: ids[coordinate_source]} while preserving client_event_id and Idempotency-Key.
+
+### Added
+
+• Add unit tests in tests/test_ambiguous_episode_fallback.py covering preventive ID pruning, HTTP 409 retry fallbacks, and single-ID guardrails.
+
 ## 1.3.3
 
 - Resolve context-menu episode series through Kodi's episode database ID and JSON-RPC library API.
