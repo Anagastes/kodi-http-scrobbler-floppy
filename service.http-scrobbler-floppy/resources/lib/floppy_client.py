@@ -268,6 +268,7 @@ class FloppyClient:
             raise FloppyApiError("Floppy URL is not configured")
         if self.debug and payload:
             import xbmc
+
             xbmc.log(
                 msg=f"HTTP Scrobbler for Floppy: DEBUG Payload {method} {path}: {payload}",
                 level=xbmc.LOGDEBUG,
@@ -312,6 +313,43 @@ class FloppyClient:
             preferred = self.get_preferred_provider(str(tmdb_id))
             if preferred in ("tmdb", "tvdb"):
                 payload["coordinate_source"] = preferred
+                if ids.get(preferred):
+                    payload["ids"] = {preferred: ids[preferred]}
+
+    def _request_with_ambiguous_fallback(
+        self,
+        method: str,
+        path: str,
+        payload: dict[str, Any],
+        idempotency_key: str,
+        timeout: int | None = None,
+    ) -> Any:
+        response = self.request(
+            method,
+            path,
+            payload,
+            idempotency_key=idempotency_key,
+            timeout=timeout,
+        )
+        if response.status_code == 409 and payload.get("media_type") == "episode":
+            coord_source = payload.get("coordinate_source")
+            ids = payload.get("ids") or {}
+            if (
+                coord_source in ("tmdb", "tvdb")
+                and ids.get(coord_source)
+                and len(ids) > 1
+                and _response_json(response).get("code") == "ambiguous_episode"
+            ):
+                fallback_payload = dict(payload)
+                fallback_payload["ids"] = {coord_source: ids[coord_source]}
+                response = self.request(
+                    method,
+                    path,
+                    fallback_payload,
+                    idempotency_key=idempotency_key,
+                    timeout=timeout,
+                )
+        return response
 
     def execute(self, operation: dict[str, Any]) -> Any:
         kind = operation.get("kind")
@@ -327,7 +365,7 @@ class FloppyClient:
                 if payload.get("media_type") == "episode"
                 else None
             )
-            return self.request(
+            return self._request_with_ambiguous_fallback(
                 "POST",
                 "/scrobble/",
                 payload,
@@ -338,8 +376,11 @@ class FloppyClient:
             payload = dict(operation.get("payload") or {})
             payload["client_event_id"] = operation_id
             self._ensure_coordinate_source(payload)
-            return self.request(
-                "PUT", "/playback/progress/", payload, idempotency_key=operation_id
+            return self._request_with_ambiguous_fallback(
+                "PUT",
+                "/playback/progress/",
+                payload,
+                idempotency_key=operation_id,
             )
         if kind == "movie_rating":
             return self.rate_movie(operation)
