@@ -1,3 +1,4 @@
+# floppy_client.py — Importkopf (Dual-Import für Kodi-Runtime und Tests)
 from __future__ import annotations
 
 import re
@@ -6,7 +7,10 @@ from urllib.parse import quote
 
 import requests
 
-from resources.lib.floppy_fallback import run_with_fallback
+try:
+    from resources.lib.floppy_fallback import run_with_fallback
+except ImportError:  # Tests importieren lib-Module direkt via sys.path
+    from floppy_fallback import run_with_fallback
 
 TV_SEARCH_TIMEOUT = 45
 
