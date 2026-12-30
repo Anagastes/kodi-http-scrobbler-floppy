@@ -3,7 +3,7 @@
 Kodi 21 service addon for Floppy.
 
 > [!IMPORTANT]  
-> This version requires the provider-aware Floppy API from [dannyvfilms/Floppy PR #2716](https://github.com/dannyvfilms/Floppy/pull/2716). It uses the new `GET /api/v1/provider-preference/` endpoint to determine the correct `coordinate_source` when both TMDB and TVDB IDs are available.
+> This version requires the provider-aware Floppy API from [dannyvfilms/Floppy PR #2716](https://github.com/dannyvfilms/Floppy/pull/2716). It uses the new `GET /api/v1/provider-preference/` endpoint to determine the correct `coordinate_source` when both TMDB and TVDB IDs are available. And its merged in latest branch now. Release is planned from dannyfilms
 
 It sends playback starts, pauses, resumes, stops, finished plays and seeks to Floppy. Periodic interval progress is optional and disabled by default. It can also ask for a 0–10 rating after playback and send that rating to Floppy.
 
