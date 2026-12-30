@@ -65,7 +65,10 @@ def build_variants(
         yield from emit({"tvdb": episode_tvdb})
     if not series_ids:
         return
-    yield from emit(series_ids)
+    # Bei einer ID ist "alle IDs ohne coordinate_source" dieselbe Auflösung wie
+    # das Original; die 1.3.8-Guardrail (Single-ID = kein Retry) bleibt erhalten.
+    if len(series_ids) > 1:
+        yield from emit(series_ids)
     current = payload.get("coordinate_source")
     for provider in ("tvdb", "tmdb"):
         if provider != current and series_ids.get(provider):
