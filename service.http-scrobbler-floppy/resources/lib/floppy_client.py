@@ -6,6 +6,8 @@ from urllib.parse import quote
 
 import requests
 
+from resources.lib.floppy_fallback import run_with_fallback
+
 TV_SEARCH_TIMEOUT = 45
 
 
@@ -138,6 +140,7 @@ def _episode_fields(
             "coordinate_source": (
                 None if direct_episode else media.get("coordinate_source")
             ),
+            "_episode_ids": dict(media.get("episode_ids") or {}),
         }
     )
 
@@ -304,19 +307,21 @@ class FloppyClient:
         return None
 
     def _ensure_coordinate_source(self, payload: dict[str, Any]) -> None:
-        """Query Floppy for the preferred provider when both IDs are present."""
         if payload.get("media_type") != "episode" or payload.get("coordinate_source"):
             return
         ids = payload.get("ids") or {}
         tmdb_id = ids.get("tmdb")
-        if tmdb_id:
-            preferred = self.get_preferred_provider(str(tmdb_id))
-            if preferred in ("tmdb", "tvdb"):
-                payload["coordinate_source"] = preferred
-                if ids.get(preferred):
-                    payload["ids"] = {preferred: ids[preferred]}
+        if not tmdb_id:
+            return
+        preferred = self.get_preferred_provider(str(tmdb_id))
+        if preferred not in ("tmdb", "tvdb") or not ids.get(preferred):
+            return
+        # Untrimmed ids für die Fallback-Kette sichern, bevor der erste Request rausgeht.
+        payload["_fallback_ids"] = dict(ids)
+        payload["coordinate_source"] = preferred
+        payload["ids"] = {preferred: str(ids[preferred])}
 
-    def _request_with_ambiguous_fallback(
+    def _send_scrobble_once(
         self,
         method: str,
         path: str,
@@ -350,6 +355,21 @@ class FloppyClient:
                     timeout=timeout,
                 )
         return response
+
+    def _request_with_ambiguous_fallback(
+        self,
+        method: str,
+        path: str,
+        payload: dict[str, Any],
+        idempotency_key: str,
+        timeout: int | None = None,
+    ) -> Any:
+        return run_with_fallback(
+            lambda body: self._send_scrobble_once(
+                method, path, body, idempotency_key=idempotency_key, timeout=timeout
+            ),
+            payload,
+        )
 
     def execute(self, operation: dict[str, Any]) -> Any:
         kind = operation.get("kind")

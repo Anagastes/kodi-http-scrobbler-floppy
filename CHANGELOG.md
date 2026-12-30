@@ -1,15 +1,31 @@
 # Changelog
 
+## 1.3.9
+
+### Added
+
+- Add `resources/lib/floppy_fallback.py` with an ordered retry chain for episode scrobbles and progress updates rejected with HTTP 409 (`ambiguous_episode`) or HTTP 404: episode-level TVDB ID as a direct identity, all series IDs without `coordinate_source`, the opposite provider with its matching `coordinate_source`, then the series IMDb ID.
+- Carry the episode provider IDs (`_episode_ids`) and the untrimmed series IDs (`_fallback_ids`) internally through scrobble and progress payloads so the fallback chain survives queue persistence and startup retries; both keys are stripped before any request is sent.
+- Add unit tests in `tests/test_floppy_fallback.py` covering the untouched first request, private-key stripping, variant order and de-duplication, early exit on success or non-retryable statuses, and movie/empty-ID payloads.
+
+### Fixed
+
+- Forward `idempotency_key` and the episode resolution timeout through the fallback wrapper; the previous wrapper dropped both arguments and raised `TypeError` on every scrobble and progress request.
+- Make the 1.3.8 single-provider retry reachable: `_ensure_coordinate_source` prunes `ids` to one provider before sending, so the old `len(ids) > 1` guard could never match. The untrimmed IDs are now preserved for the fallback chain instead.
+- Reuse the same `client_event_id` and `Idempotency-Key` across all fallback attempts so a resolved retry cannot create a duplicate playback entry.
+- Stop the chain on every non-retryable response (for example 401 or 5xx) instead of masking authentication and server errors with further attempts.
+- Ruff cleanups: import ordering in `floppy_client.py`, duplicate `_log` definition and invalid module header in `floppy_fallback.py`, explicit type hints and `from __future__ import annotations`.
+
 ## 1.3.8
 
 ### Fixed
 
-• Prune payload["ids"] to the resolved coordinate_source provider after querying GET /api/v1/provider-preference/, preventing start and pause scrobbles from being silently dropped on multi-ID shows (such as anime) when Floppy's episode cross-mapping diverges.
-• Add an automatic single-retry fallback on HTTP 409 (ambiguous_episode) for POST /scrobble/ and PUT /playback/progress/ requests containing multiple provider IDs, retrying with only {coordinate_source: ids[coordinate_source]} while preserving client_event_id and Idempotency-Key.
+- Prune `payload["ids"]` to the resolved `coordinate_source` provider after querying `GET /api/v1/provider-preference/`, preventing start and pause scrobbles from being silently dropped on multi-ID shows (such as anime) when Floppy's episode cross-mapping diverges.
+- Add an automatic single-retry fallback on HTTP 409 (`ambiguous_episode`) for `POST /scrobble/` and `PUT /playback/progress/` requests containing multiple provider IDs, retrying with only `{coordinate_source: ids[coordinate_source]}` while preserving `client_event_id` and `Idempotency-Key`.
 
 ### Added
 
-• Add unit tests in tests/test_ambiguous_episode_fallback.py covering preventive ID pruning, HTTP 409 retry fallbacks, and single-ID guardrails.
+- Add unit tests in `tests/test_ambiguous_episode_fallback.py` covering preventive ID pruning, HTTP 409 retry fallbacks, and single-ID guardrails.
 
 ## 1.3.3
 
@@ -47,7 +63,7 @@
 
 ## 1.2.0
 
-- Add a **Rate on Floppy** context-menu entry for movies and episodes.
+- Add a Rate on Floppy context-menu entry for movies and episodes.
 - Send manual 0–10 ratings directly to Floppy without polling or reading the Kodi database.
 - Resolve episode series through Floppy TV search when no series ID is available.
 - Fix Kodi Python imports by adding the add-on directory to `sys.path` in both entry points.
