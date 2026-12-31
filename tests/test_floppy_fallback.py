@@ -27,7 +27,7 @@ def payload(**over):
         "coordinate_source": "tmdb",
         "season_number": 1,
         "episode_number": 1,
-        "_fallback_ids": {"tmdb": "57706", "tvdb": "76932", "imdb": "tt0096686"},
+        "_fallback_series_ids": {"tmdb": "57706", "tvdb": "76932", "imdb": "tt0096686"},
         "_episode_ids": {"tvdb": "220543", "imdb": "tt0869794"},
     }
     p.update(over)
@@ -45,7 +45,7 @@ class FallbackTests(unittest.TestCase):
         run_with_fallback(send, payload())
         self.assertEqual(len(sent), 1)
         self.assertEqual(sent[0]["ids"], {"tmdb": "57706"})
-        self.assertNotIn("_fallback_ids", sent[0])
+        self.assertNotIn("_fallback_series_ids", sent[0])
         self.assertNotIn("_episode_ids", sent[0])
 
     def test_chain_order_on_ambiguous(self):
@@ -70,7 +70,7 @@ class FallbackTests(unittest.TestCase):
         for resp in (FakeResponse(200), FakeResponse(401), FakeResponse(409, "other")):
             sent = []
 
-            def send(p, r=resp, s=sent):
+            def send(p, r=resp, s=sent):  # noqa: B023
                 s.append(p)
                 return r
 
@@ -85,7 +85,9 @@ class FallbackTests(unittest.TestCase):
             sent.append(p)
             return FakeResponse(409, "ambiguous_episode")
 
-        run_with_fallback(send, payload(ids={}, _fallback_ids={}, _episode_ids={}))
+        run_with_fallback(
+            send, payload(ids={}, _fallback_series_ids={}, _episode_ids={})
+        )
         self.assertEqual(len(sent), 1)
 
 
