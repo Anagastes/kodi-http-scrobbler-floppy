@@ -1,4 +1,3 @@
-# tests/test_floppy_fallback.py  (neue Datei, vollständig, ohne Kodi lauffähig)
 import os
 import sys
 import unittest
@@ -71,8 +70,8 @@ class FallbackTests(unittest.TestCase):
         for resp in (FakeResponse(200), FakeResponse(401), FakeResponse(409, "other")):
             sent = []
 
-            def send(p, r=resp):
-                sent.append(p)
+            def send(p, r=resp, s=sent):
+                s.append(p)
                 return r
 
             run_with_fallback(send, payload())

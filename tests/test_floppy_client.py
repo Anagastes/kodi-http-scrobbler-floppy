@@ -1,10 +1,8 @@
 import importlib.util
 import unittest
-
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
-
 
 MODULE_PATH = Path(__file__).parents[1] / "service.http-scrobbler-floppy" / "resources" / "lib" / "floppy_client.py"
 SPEC = importlib.util.spec_from_file_location("floppy_client", MODULE_PATH)

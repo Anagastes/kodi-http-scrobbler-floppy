@@ -5,10 +5,10 @@ import json
 import queue
 import sqlite3
 import threading
-import xbmc
-
 from dataclasses import dataclass
 from pathlib import Path
+
+import xbmc
 
 from resources.lib.enums import EventType, Status
 from resources.lib.floppy_client import FloppyClient
@@ -18,13 +18,13 @@ from resources.lib.utils import log_message
 
 @dataclass
 class QueueItem:
-    id: int
+    event_id: int
     status: Status
     operation: dict
 
 
 class Settings:
-    retry_unfinished_on_startup = False
+    retry_unfinished_on_startup = True
     retry_failed_on_startup = False
     mark_events_as_skipped_on_stop = False
 
@@ -63,12 +63,17 @@ class Database:
             self.connection.execute(query, params or {})
             self.connection.commit()
 
-    def execute_read_query(self, query: str, params: dict | None = None) -> list[sqlite3.Row]:
+    def execute_read_query(
+        self, query: str, params: dict | None = None
+    ) -> list[sqlite3.Row]:
         with self.lock:
             return self.connection.execute(query, params or {}).fetchall()
 
     def clear_session(self, session_id: str) -> None:
-        self.execute_write_query("DELETE FROM event_queue WHERE session_id = :session_id", {"session_id": session_id})
+        self.execute_write_query(
+            "DELETE FROM event_queue WHERE session_id = :session_id",
+            {"session_id": session_id},
+        )
 
     def add_event(self, operation: dict) -> None:
         created_at = datetime.datetime.now().astimezone().isoformat()
@@ -106,21 +111,29 @@ class Database:
             self.connection.commit()
 
     def claim_next_event(self) -> QueueItem | None:
-        rows = self.execute_read_query(
-            "SELECT id, payload FROM event_queue WHERE status = :status ORDER BY id ASC LIMIT 1",
-            {"status": Status.PENDING.value},
-        )
-        if not rows:
-            return None
-        row = rows[0]
-        self.execute_write_query(
-            "UPDATE event_queue SET status = :status WHERE id = :id",
-            {"status": Status.PROCESSING.value, "id": row["id"]},
-        )
-        return QueueItem(id=row["id"], status=Status.PROCESSING, operation=json.loads(row["payload"]))
+        with self.lock:
+            cursor = self.connection.execute(
+                "UPDATE event_queue SET status = :processing "
+                "WHERE id = (SELECT id FROM event_queue WHERE status = :pending ORDER BY id ASC LIMIT 1) "
+                "RETURNING id, payload",
+                {
+                    "processing": Status.PROCESSING.value,
+                    "pending": Status.PENDING.value,
+                },
+            )
+            row = cursor.fetchone()
+            if not row:
+                return None
+            return QueueItem(
+                event_id=row["id"],
+                status=Status.PROCESSING,
+                operation=json.loads(row["payload"]),
+            )
 
     def mark_as_done(self, event_id: int) -> None:
-        self.execute_write_query("DELETE FROM event_queue WHERE id = :id", {"id": event_id})
+        self.execute_write_query(
+            "DELETE FROM event_queue WHERE id = :id", {"id": event_id}
+        )
 
     def mark_as_failed(self, event_id: int) -> None:
         self.execute_write_query(
@@ -131,19 +144,29 @@ class Database:
     def mark_as_skipped(self, session_id: str, before_id: int) -> None:
         self.execute_write_query(
             "UPDATE event_queue SET status = :status WHERE session_id = :session_id AND id < :before_id",
-            {"status": Status.SKIPPED.value, "session_id": session_id, "before_id": before_id},
+            {
+                "status": Status.SKIPPED.value,
+                "session_id": session_id,
+                "before_id": before_id,
+            },
         )
 
     def mark_processing_as_pending(self) -> None:
         self.execute_write_query(
             "UPDATE event_queue SET status = :pending_status WHERE status = :processing_status",
-            {"pending_status": Status.PENDING.value, "processing_status": Status.PROCESSING.value},
+            {
+                "pending_status": Status.PENDING.value,
+                "processing_status": Status.PROCESSING.value,
+            },
         )
 
     def mark_failed_as_pending(self) -> None:
         self.execute_write_query(
             "UPDATE event_queue SET status = :pending_status WHERE status = :failed_status",
-            {"pending_status": Status.PENDING.value, "failed_status": Status.FAILED.value},
+            {
+                "pending_status": Status.PENDING.value,
+                "failed_status": Status.FAILED.value,
+            },
         )
 
 
@@ -192,13 +215,6 @@ class QueueHandler(ThreadLoop):
             return True
         return False
 
-    def process_request_queue(self) -> bool:
-        queue_item = self.database.claim_next_event()
-        if not queue_item:
-            return False
-        self.request_queue.put(queue_item)
-        return True
-
     def process_request_queue_batch(self, batch_size: int = 10) -> int:
         """Claim up to batch_size pending events and enqueue them for the HTTP worker."""
         claimed = 0
@@ -223,26 +239,41 @@ class QueueHandler(ThreadLoop):
         with self.database.lock:
             for queue_item in items:
                 if queue_item.status == Status.DONE:
-                    self.database.connection.execute("DELETE FROM event_queue WHERE id = :id", {"id": queue_item.id})
+                    self.database.connection.execute(
+                        "DELETE FROM event_queue WHERE id = :id",
+                        {"id": queue_item.event_id},
+                    )
                     if self.settings.mark_events_as_skipped_on_stop:
                         operation = queue_item.operation
                         session_id = operation.get("session_id")
-                        if operation.get("event") in (EventType.STOP.value, EventType.END.value) and session_id:
+                        if (
+                            operation.get("event")
+                            in (EventType.STOP.value, EventType.END.value)
+                            and session_id
+                        ):
                             self.database.connection.execute(
                                 "UPDATE event_queue SET status = :status WHERE session_id = :session_id AND id < :before_id",
-                                {"status": Status.SKIPPED.value, "session_id": session_id, "before_id": queue_item.id},
+                                {
+                                    "status": Status.SKIPPED.value,
+                                    "session_id": session_id,
+                                    "before_id": queue_item.event_id,
+                                },
                             )
                 else:
                     self.database.connection.execute(
                         "UPDATE event_queue SET status = :status WHERE id = :id",
-                        {"status": Status.FAILED.value, "id": queue_item.id},
+                        {"status": Status.FAILED.value, "id": queue_item.event_id},
                     )
             self.database.connection.commit()
         return True
 
 
 class HTTPWorker(ThreadLoop):
-    def __init__(self, request_queue: queue.Queue[QueueItem], response_queue: queue.Queue[QueueItem]) -> None:
+    def __init__(
+        self,
+        request_queue: queue.Queue[QueueItem],
+        response_queue: queue.Queue[QueueItem],
+    ) -> None:
         super().__init__()
         self.request_queue = request_queue
         self.response_queue = response_queue
@@ -268,15 +299,20 @@ class HTTPWorker(ThreadLoop):
     def process_request(self, operation: dict) -> bool:
         kind = operation.get("kind")
         operation_id = operation.get("id")
-        log_message(f"Sending Floppy {kind} operation {operation_id}", level=xbmc.LOGDEBUG)
+        log_message(
+            f"Sending Floppy {kind} operation {operation_id}", level=xbmc.LOGDEBUG
+        )
         try:
             response = self.client.execute(operation)
             if response.status_code >= 400:
                 text = (response.text or "")[:500]
-                log_message(f"Floppy request failed with HTTP {response.status_code}: {text}", level=xbmc.LOGERROR)
+                log_message(
+                    f"Floppy request failed with HTTP {response.status_code}: {text}",
+                    level=xbmc.LOGERROR,
+                )
                 return False
             return True
-        except Exception as exception:
+        except Exception as exception:  # noqa: BLE001
             log_message(f"Floppy request failed: {exception}", level=xbmc.LOGERROR)
             return False
 

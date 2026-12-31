@@ -1,7 +1,7 @@
-# floppy_client.py — Importkopf (Dual-Import für Kodi-Runtime und Tests)
 from __future__ import annotations
 
 import re
+import threading
 from typing import Any
 from urllib.parse import quote
 
@@ -9,7 +9,7 @@ import requests
 
 try:
     from resources.lib.floppy_fallback import run_with_fallback
-except ImportError:  # Tests importieren lib-Module direkt via sys.path
+except ImportError:
     from floppy_fallback import run_with_fallback
 
 TV_SEARCH_TIMEOUT = 45
@@ -118,13 +118,10 @@ def build_media(
         has_tvdb = bool(series_ids.get("tvdb"))
         has_tmdb = bool(series_ids.get("tmdb"))
         if has_tvdb and has_tmdb:
-            # Both providers present → no coordinate_source, let Floppy decide
             pass
         elif episode_ids.get("tvdb") and series_ids.get("tvdb"):
             media["coordinate_source"] = "tvdb"
-        elif episode_ids.get("tmdb") and series_ids.get("tmdb"):
-            media["coordinate_source"] = "tmdb"
-        elif series_ids.get("tmdb"):
+        elif episode_ids.get("tmdb") and series_ids.get("tmdb") or series_ids.get("tmdb"):
             media["coordinate_source"] = "tmdb"
         elif series_ids.get("tvdb"):
             media["coordinate_source"] = "tvdb"
@@ -256,11 +253,42 @@ class FloppyClient:
         session: Any = None,
         debug: bool = False,
     ) -> None:
-        self.base_url = normalize_base_url(base_url)
-        self.api_key = api_key
+        self._lock = threading.Lock()
+        self._base_url = normalize_base_url(base_url)
+        self._api_key = api_key
         self.timeout = timeout
         self.session = session or requests.Session()
-        self.debug = debug
+        self._debug = debug
+
+    @property
+    def base_url(self) -> str:
+        with self._lock:
+            return self._base_url
+
+    @base_url.setter
+    def base_url(self, value: str) -> None:
+        with self._lock:
+            self._base_url = normalize_base_url(value)
+
+    @property
+    def api_key(self) -> str:
+        with self._lock:
+            return self._api_key
+
+    @api_key.setter
+    def api_key(self, value: str) -> None:
+        with self._lock:
+            self._api_key = value
+
+    @property
+    def debug(self) -> bool:
+        with self._lock:
+            return self._debug
+
+    @debug.setter
+    def debug(self, value: bool) -> None:
+        with self._lock:
+            self._debug = value
 
     def request(
         self,
@@ -271,9 +299,14 @@ class FloppyClient:
         idempotency_key: str | None = None,
         timeout: int | None = None,
     ) -> Any:
-        if not self.base_url:
+        with self._lock:
+            base_url = self._base_url
+            api_key = self._api_key
+            debug = self._debug
+
+        if not base_url:
             raise FloppyApiError("Floppy URL is not configured")
-        if self.debug and payload:
+        if debug and payload:
             import xbmc
 
             xbmc.log(
@@ -281,13 +314,13 @@ class FloppyClient:
                 level=xbmc.LOGDEBUG,
             )
         headers = {"Accept": "application/json"}
-        if self.api_key:
-            headers["X-API-Key"] = self.api_key
+        if api_key:
+            headers["X-API-Key"] = api_key
         if idempotency_key:
             headers["Idempotency-Key"] = idempotency_key
         return self.session.request(
             method,
-            self.base_url + "/" + path.lstrip("/"),
+            base_url + "/" + path.lstrip("/"),
             params=params,
             json=payload,
             headers=headers,
@@ -306,8 +339,16 @@ class FloppyClient:
             if response.status_code == 200:
                 data = _response_json(response)
                 return data.get("preferred_provider")
-        except Exception:
-            pass
+        except Exception as exc:  # noqa: BLE001
+            try:
+                import xbmc
+
+                xbmc.log(
+                    f"HTTP Scrobbler for Floppy: Provider preference lookup failed: {exc}",
+                    xbmc.LOGDEBUG,
+                )
+            except ImportError:
+                pass
         return None
 
     def _ensure_coordinate_source(self, payload: dict[str, Any]) -> None:
@@ -320,7 +361,6 @@ class FloppyClient:
         preferred = self.get_preferred_provider(str(tmdb_id))
         if preferred not in ("tmdb", "tvdb") or not ids.get(preferred):
             return
-        # Untrimmed ids für die Fallback-Kette sichern, bevor der erste Request rausgeht.
         payload["_fallback_ids"] = dict(ids)
         payload["coordinate_source"] = preferred
         payload["ids"] = {preferred: str(ids[preferred])}
@@ -382,8 +422,6 @@ class FloppyClient:
             payload = dict(operation.get("payload") or {})
             payload["client_event_id"] = operation_id
             self._ensure_coordinate_source(payload)
-            # Episode scrobbles resolve TVDB/TMDB coordinates server-side;
-            # the 10 s default cuts them off mid-resolve.
             timeout = (
                 max(self.timeout, TV_SEARCH_TIMEOUT)
                 if payload.get("media_type") == "episode"

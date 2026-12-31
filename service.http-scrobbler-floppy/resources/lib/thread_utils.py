@@ -1,7 +1,8 @@
-import threading
+from __future__ import annotations
 
+import threading
 from abc import ABC, abstractmethod
-from typing import Callable
+from collections.abc import Callable
 
 
 class ThreadLoop(threading.Thread, ABC):
@@ -34,7 +35,7 @@ class ThreadLoop(threading.Thread, ABC):
         pass
 
 
-class Timer(threading.Thread):
+class IntervalTimer(threading.Thread):
     def __init__(self, interval: int, callback: Callable) -> None:
         super().__init__()
 

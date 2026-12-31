@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import datetime
 import uuid
+from pathlib import Path
 from time import monotonic
 
 import xbmc
@@ -9,18 +10,15 @@ import xbmcaddon
 import xbmcgui
 import xbmcvfs
 
-from pathlib import Path
-
 from resources.lib.enums import EventType
 from resources.lib.floppy_client import (
     build_media,
     build_progress_payload,
     build_scrobble_payload,
-    normalize_base_url,
 )
 from resources.lib.queue_processor import QueueProcessor
-from resources.lib.thread_utils import Timer
-from resources.lib.utils import jsonrpc_request, show_message, log_message
+from resources.lib.thread_utils import IntervalTimer
+from resources.lib.utils import jsonrpc_request, log_message, show_message
 
 SEEK_END_GRACE_SECONDS = 5
 
@@ -32,7 +30,7 @@ class PlayerMonitor(xbmc.Player):
         profile_dir = Path(xbmcvfs.translatePath(self.addon.getAddonInfo("profile")))
         profile_dir.mkdir(parents=True, exist_ok=True)
         self.settings = None
-        self.interval_timer = None
+        self.interval_timer: IntervalTimer | None = None
         self.queue_processor = QueueProcessor(profile_dir.joinpath("queue.db"))
         self.total_time = None
         self.current_time = None
@@ -45,7 +43,7 @@ class PlayerMonitor(xbmc.Player):
     def load_settings(self) -> None:
         self.settings = self.addon.getSettings()
         client = self.queue_processor.http_worker.client
-        client.base_url = normalize_base_url(self.settings.getString("url"))
+        client.base_url = self.settings.getString("url")
         client.api_key = (self.settings.getString("api_key") or "").strip()
         client.debug = self.settings.getBool("debug.payload_logging")
         self.queue_processor.queue_handler.settings.retry_unfinished_on_startup = (
@@ -85,10 +83,10 @@ class PlayerMonitor(xbmc.Player):
     def rating_for_event(self, event_type: EventType, media: dict) -> int | None:
         if event_type not in (EventType.STOP, EventType.END):
             return None
-        if not self.settings.getBool("rating.event.{}".format(event_type.value)):
+        if not self.settings.getBool(f"rating.event.{event_type.value}"):
             return None
         media_type = media.get("media_type")
-        if not self.settings.getBool("rating.mediatype.{}".format(media_type)):
+        if not self.settings.getBool(f"rating.mediatype.{media_type}"):
             return None
         progress = media.get("progress_percent")
         if progress is None or progress < self.settings.getInt("rating.min_percentage"):
@@ -124,7 +122,7 @@ class PlayerMonitor(xbmc.Player):
         }
 
     def send_request(self, event_type: EventType) -> None:
-        if not self.settings.getBool("event.{}".format(event_type.value)):
+        if not self.settings.getBool(f"event.{event_type.value}"):
             return
         if self.configuration_error():
             return
@@ -183,7 +181,7 @@ class PlayerMonitor(xbmc.Player):
                 )
                 or {}
             ).get("item")
-        except Exception:
+        except Exception:  # noqa: BLE001
             video_info = None
         if not video_info or not isinstance(video_info, dict):
             return None
@@ -199,14 +197,14 @@ class PlayerMonitor(xbmc.Player):
                     )
                     or {}
                 ).get("tvshowdetails")
-            except Exception:
+            except Exception:  # noqa: BLE001
                 video_info["tvshow"] = None
         return video_info
 
     def start_interval_timer(self) -> None:
         self.stop_interval_timer()
         interval = max(1, self.settings.getInt("interval"))
-        self.interval_timer = Timer(interval, self.onInterval)
+        self.interval_timer = IntervalTimer(interval, self.onInterval)
         self.interval_timer.start()
 
     def stop_interval_timer(self) -> None:

@@ -2,11 +2,9 @@ import importlib.util
 import sys
 import types
 import unittest
-
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, call, patch
-
 
 ADDON_DIR = Path(__file__).parents[1] / "service.http-scrobbler-floppy"
 if str(ADDON_DIR) not in sys.path:

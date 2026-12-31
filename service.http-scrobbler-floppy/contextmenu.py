@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import os
 import sys
 import uuid
@@ -17,7 +19,7 @@ def unique_ids(tag) -> dict:
     for key in ("tmdb", "tvdb", "imdb", "anidb", "trakt", "manual"):
         try:
             value = tag.getUniqueID(key)
-        except Exception:
+        except Exception:  # noqa: BLE001
             value = ""
         if value:
             ids[key] = value
@@ -29,31 +31,40 @@ def series_ids_from_tag(tag) -> dict:
         episode_id = tag.getDbId()
         if not episode_id or int(episode_id) < 1:
             return {}
-        episode_result = jsonrpc_request(
-            "VideoLibrary.GetEpisodeDetails",
-            {"episodeid": episode_id, "properties": ["tvshowid"]},
-        ) or {}
+        episode_result = (
+            jsonrpc_request(
+                "VideoLibrary.GetEpisodeDetails",
+                {"episodeid": episode_id, "properties": ["tvshowid"]},
+            )
+            or {}
+        )
         episode = episode_result.get("episodedetails") or {}
         tvshow_id = episode.get("tvshowid")
         if not tvshow_id or int(tvshow_id) < 1:
             return {}
-        result = jsonrpc_request(
-            "VideoLibrary.GetTVShowDetails",
-            {"tvshowid": tvshow_id, "properties": ["uniqueid"]},
-        ) or {}
+        result = (
+            jsonrpc_request(
+                "VideoLibrary.GetTVShowDetails",
+                {"tvshowid": tvshow_id, "properties": ["uniqueid"]},
+            )
+            or {}
+        )
         show = result.get("tvshowdetails") or {}
         return normalize_ids(show.get("uniqueid"), "episode")
-    except Exception as exception:
+    except Exception as exception:  # noqa: BLE001
         log_message(f"Could not read TV show IDs: {exception}", level=xbmc.LOGDEBUG)
         return {}
 
 
 def media_from_listitem() -> dict | None:
-    tag = sys.listitem.getVideoInfoTag()
+    listitem = getattr(sys, "listitem", None)
+    if listitem is None:
+        return None
+    tag = listitem.getVideoInfoTag()
     if tag is None:
         return None
     media_type = tag.getMediaType()
-    title = tag.getTitle() or sys.listitem.getLabel()
+    title = tag.getTitle() or listitem.getLabel()
     if media_type == "movie":
         year = tag.getYear()
         return {
@@ -70,9 +81,7 @@ def media_from_listitem() -> dict | None:
         coordinate_source = None
         if ids.get("tvdb") and series_ids.get("tvdb"):
             coordinate_source = "tvdb"
-        elif ids.get("tmdb") and series_ids.get("tmdb"):
-            coordinate_source = "tmdb"
-        elif series_ids.get("tmdb"):
+        elif ids.get("tmdb") and series_ids.get("tmdb") or series_ids.get("tmdb"):
             coordinate_source = "tmdb"
         elif series_ids.get("tvdb"):
             coordinate_source = "tvdb"
@@ -81,7 +90,9 @@ def media_from_listitem() -> dict | None:
             "ids": ids,
             "series_ids": series_ids,
             "coordinate_source": coordinate_source,
-            "provider_hints": [key for key in ("tmdb", "tvdb", "manual") if ids.get(key)],
+            "provider_hints": [
+                key for key in ("tmdb", "tvdb", "manual") if ids.get(key)
+            ],
             "title": title,
             "series_title": tag.getTVShowTitle(),
             "season_number": season if season >= 0 else None,
@@ -94,25 +105,42 @@ def main() -> None:
     addon = xbmcaddon.Addon()
     try:
         media = media_from_listitem()
-    except Exception as exception:
-        log_message(f"Could not read context menu item: {exception}", level=xbmc.LOGERROR)
+    except Exception as exception:  # noqa: BLE001
+        log_message(
+            f"Could not read context menu item: {exception}", level=xbmc.LOGERROR
+        )
         media = None
     if not media:
-        xbmcgui.Dialog().notification(addon.getAddonInfo("name"), addon.getLocalizedString(32043), xbmcgui.NOTIFICATION_ERROR)
+        xbmcgui.Dialog().notification(
+            addon.getAddonInfo("name"),
+            addon.getLocalizedString(32043),
+            xbmcgui.NOTIFICATION_ERROR,
+        )
         return
     media_type = media["media_type"]
     settings = addon.getSettings()
     base_url = normalize_base_url(settings.getString("url"))
     api_key = (settings.getString("api_key") or "").strip()
     if not base_url:
-        xbmcgui.Dialog().notification(addon.getAddonInfo("name"), addon.getLocalizedString(32022), xbmcgui.NOTIFICATION_ERROR)
+        xbmcgui.Dialog().notification(
+            addon.getAddonInfo("name"),
+            addon.getLocalizedString(32022),
+            xbmcgui.NOTIFICATION_ERROR,
+        )
         return
     if not api_key:
-        xbmcgui.Dialog().notification(addon.getAddonInfo("name"), addon.getLocalizedString(32023), xbmcgui.NOTIFICATION_ERROR)
+        xbmcgui.Dialog().notification(
+            addon.getAddonInfo("name"),
+            addon.getLocalizedString(32023),
+            xbmcgui.NOTIFICATION_ERROR,
+        )
         return
     rating = xbmcgui.Dialog().select(
         heading=addon.getLocalizedString(32029),
-        list=[f"{value} – {addon.getLocalizedString(32030 + value)}" for value in range(11)],
+        list=[
+            f"{value} – {addon.getLocalizedString(32030 + value)}"
+            for value in range(11)
+        ],
     )
     if rating < 0:
         return
@@ -127,16 +155,31 @@ def main() -> None:
         response = client.execute(operation)
         if response.status_code >= 400:
             text = (response.text or "")[:500]
-            log_message(f"Floppy rating failed with HTTP {response.status_code}: {text}", level=xbmc.LOGERROR)
-            xbmcgui.Dialog().notification(addon.getAddonInfo("name"), addon.getLocalizedString(32043), xbmcgui.NOTIFICATION_ERROR)
+            log_message(
+                f"Floppy rating failed with HTTP {response.status_code}: {text}",
+                level=xbmc.LOGERROR,
+            )
+            xbmcgui.Dialog().notification(
+                addon.getAddonInfo("name"),
+                addon.getLocalizedString(32043),
+                xbmcgui.NOTIFICATION_ERROR,
+            )
         else:
-            xbmcgui.Dialog().notification(addon.getAddonInfo("name"), addon.getLocalizedString(32042), xbmcgui.NOTIFICATION_INFO)
-    except Exception as exception:
+            xbmcgui.Dialog().notification(
+                addon.getAddonInfo("name"),
+                addon.getLocalizedString(32042),
+                xbmcgui.NOTIFICATION_INFO,
+            )
+    except Exception as exception:  # noqa: BLE001
         log_message(f"Floppy rating failed: {exception}", level=xbmc.LOGERROR)
-        xbmcgui.Dialog().notification(addon.getAddonInfo("name"), addon.getLocalizedString(32043), xbmcgui.NOTIFICATION_ERROR)
+        xbmcgui.Dialog().notification(
+            addon.getAddonInfo("name"),
+            addon.getLocalizedString(32043),
+            xbmcgui.NOTIFICATION_ERROR,
+        )
     finally:
         client.session.close()
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()

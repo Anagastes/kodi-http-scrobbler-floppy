@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import xbmc
 
 from resources.lib.player_monitor import PlayerMonitor

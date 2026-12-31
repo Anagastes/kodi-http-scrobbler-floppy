@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import os
 import sys
 
@@ -21,5 +23,5 @@ def main() -> None:
     monitor.player_monitor.onAbortRequested()
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()

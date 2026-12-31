@@ -14,7 +14,7 @@ LIB_DIR = (
 if str(LIB_DIR) not in sys.path:
     sys.path.insert(0, str(LIB_DIR))
 
-from floppy_client import FloppyClient  # noqa: E402
+from floppy_client import FloppyClient
 
 
 class DummyResponse:

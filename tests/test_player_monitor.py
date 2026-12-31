@@ -2,11 +2,9 @@ import importlib.util
 import sys
 import types
 import unittest
-
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
-
 
 ADDON_DIR = Path(__file__).parents[1] / "service.http-scrobbler-floppy"
 MODULE_PATH = ADDON_DIR / "resources" / "lib" / "player_monitor.py"
