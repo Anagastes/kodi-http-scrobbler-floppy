@@ -1,4 +1,3 @@
-# resources/lib/floppy_fallback.py  (vollständig ersetzen)
 from __future__ import annotations
 
 import json
@@ -7,7 +6,7 @@ from typing import Any
 
 try:
     import xbmc
-except ImportError:  # Tests laufen ohne Kodi
+except ImportError:
     xbmc = None
 
 RETRY_STATUS = (404, 409)
@@ -65,8 +64,6 @@ def build_variants(
         yield from emit({"tvdb": episode_tvdb})
     if not series_ids:
         return
-    # Bei einer ID ist "alle IDs ohne coordinate_source" dieselbe Auflösung wie
-    # das Original; die 1.3.8-Guardrail (Single-ID = kein Retry) bleibt erhalten.
     if len(series_ids) > 1:
         yield from emit(series_ids)
     current = payload.get("coordinate_source")
@@ -80,7 +77,7 @@ def build_variants(
 def run_with_fallback(
     send: Callable[[dict[str, Any]], Any], payload: dict[str, Any]
 ) -> Any:
-    series_ids = payload.pop("_fallback_ids", None) or dict(payload.get("ids") or {})
+    series_ids = payload.pop("_fallback_series_ids", None) or {}
     episode_ids = payload.pop("_episode_ids", None) or {}
     response = send(payload)
     if not _retryable(response):

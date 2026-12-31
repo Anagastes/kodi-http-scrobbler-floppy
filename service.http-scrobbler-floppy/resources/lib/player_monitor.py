@@ -18,7 +18,12 @@ from resources.lib.floppy_client import (
 )
 from resources.lib.queue_processor import QueueProcessor
 from resources.lib.thread_utils import IntervalTimer
-from resources.lib.utils import jsonrpc_request, log_message, show_message
+from resources.lib.utils import (
+    get_active_player_id,
+    jsonrpc_request,
+    log_message,
+    show_message,
+)
 
 SEEK_END_GRACE_SECONDS = 5
 
@@ -37,6 +42,8 @@ class PlayerMonitor(xbmc.Player):
         self.session_id = None
         self.video_info = {}
         self.configuration_notice_shown = False
+        self._seek_started_at: float | None = None
+        self._seek_target: float | None = None
         self.load_settings()
         self.queue_processor.start()
 
@@ -161,12 +168,15 @@ class PlayerMonitor(xbmc.Player):
             )
 
     def fetch_video_info(self) -> dict | None:
+        player_id = get_active_player_id()
+        if player_id is None:
+            return None
         try:
             video_info = (
                 jsonrpc_request(
                     "Player.GetItem",
                     {
-                        "playerid": 1,
+                        "playerid": player_id,
                         "properties": [
                             "tvshowid",
                             "showtitle",
@@ -237,6 +247,8 @@ class PlayerMonitor(xbmc.Player):
 
     def onAVChange(self) -> None:
         current_video_info = self.fetch_video_info()
+        if current_video_info is None and self.video_info is not None:
+            return
         if self.video_info and current_video_info != self.video_info:
             self.send_request(EventType.STOP)
             self.stop_interval_timer()
@@ -262,6 +274,7 @@ class PlayerMonitor(xbmc.Player):
     def onPlayBackStopped(self) -> None:
         if not self.video_info:
             return
+        self.update_time()
         self.send_request(EventType.STOP)
         self.video_info = None
         self.stop_interval_timer()
@@ -271,6 +284,7 @@ class PlayerMonitor(xbmc.Player):
     def onPlayBackEnded(self) -> None:
         if not self.video_info:
             return
+        self.update_time()
         if self._seek_ended_early():
             self.send_request(EventType.STOP)
         else:
@@ -320,4 +334,4 @@ class PlayerMonitor(xbmc.Player):
     def onAbortRequested(self) -> None:
         self.stop_interval_timer()
         self.queue_processor.stop()
-        self.queue_processor.join()
+        self.queue_processor.join(timeout=5.0)

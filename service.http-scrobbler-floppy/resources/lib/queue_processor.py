@@ -37,6 +37,7 @@ class Database:
         self.connection.execute("PRAGMA journal_mode=WAL;")
         self.connection.execute("PRAGMA synchronous=NORMAL;")
         self.connection.execute("PRAGMA temp_store=MEMORY;")
+        self.connection.execute("PRAGMA busy_timeout=5000;")
 
     def init_db(self) -> None:
         query = """
@@ -75,6 +76,19 @@ class Database:
             {"session_id": session_id},
         )
 
+    def prune_old_events(self, days: int = 7) -> None:
+        cutoff = (
+            datetime.datetime.now().astimezone() - datetime.timedelta(days=days)
+        ).isoformat()
+        self.execute_write_query(
+            "DELETE FROM event_queue WHERE status IN (:failed, :skipped) AND created_at < :cutoff",
+            {
+                "failed": Status.FAILED.value,
+                "skipped": Status.SKIPPED.value,
+                "cutoff": cutoff,
+            },
+        )
+
     def add_event(self, operation: dict) -> None:
         created_at = datetime.datetime.now().astimezone().isoformat()
         self.execute_write_query(
@@ -89,7 +103,6 @@ class Database:
         )
 
     def add_events_batch(self, operations: list[dict]) -> None:
-        """Insert multiple events in a single transaction for better performance."""
         if not operations:
             return
         created_at = datetime.datetime.now().astimezone().isoformat()
@@ -195,6 +208,7 @@ class QueueHandler(ThreadLoop):
             self.database.mark_processing_as_pending()
         if self.settings.retry_failed_on_startup:
             self.database.mark_failed_as_pending()
+        self.database.prune_old_events()
 
     def on_stop(self) -> None:
         self.database.close()
@@ -203,11 +217,10 @@ class QueueHandler(ThreadLoop):
         self.input_queue.put(operation)
 
     def process_input_queue(self) -> bool:
-        """Drain all pending operations from the input queue in one batch."""
         operations = []
         while True:
             try:
-                operations.append(self.input_queue.get_nowait())
+                operations.append(self.input_queue.get(timeout=0.1))
             except queue.Empty:
                 break
         if operations:
@@ -216,7 +229,6 @@ class QueueHandler(ThreadLoop):
         return False
 
     def process_request_queue_batch(self, batch_size: int = 10) -> int:
-        """Claim up to batch_size pending events and enqueue them for the HTTP worker."""
         claimed = 0
         for _ in range(batch_size):
             queue_item = self.database.claim_next_event()
@@ -227,11 +239,10 @@ class QueueHandler(ThreadLoop):
         return claimed
 
     def process_response_queue(self) -> bool:
-        """Drain all responses in one batch for better performance."""
         items = []
         while True:
             try:
-                items.append(self.response_queue.get_nowait())
+                items.append(self.response_queue.get(timeout=0.1))
             except queue.Empty:
                 break
         if not items:
@@ -285,7 +296,7 @@ class HTTPWorker(ThreadLoop):
         processed = False
         while True:
             try:
-                queue_item = self.request_queue.get_nowait()
+                queue_item = self.request_queue.get(timeout=0.5)
             except queue.Empty:
                 break
             if self.process_request(queue_item.operation):
@@ -333,6 +344,6 @@ class QueueProcessor:
         self.http_worker.stop()
         self.queue_handler.stop()
 
-    def join(self) -> None:
-        self.http_worker.join()
-        self.queue_handler.join()
+    def join(self, timeout: float | None = None) -> None:
+        self.http_worker.join(timeout)
+        self.queue_handler.join(timeout)

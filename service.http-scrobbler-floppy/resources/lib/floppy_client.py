@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import contextlib
 import re
 import threading
+import time
 from typing import Any
 from urllib.parse import quote
 
@@ -62,10 +64,9 @@ def normalize_ids(raw: Any, media_type: str) -> dict[str, str]:
 def _seconds(value: Any) -> int | None:
     if value is None or isinstance(value, bool):
         return None
-    try:
+    with contextlib.suppress(TypeError, ValueError, OverflowError):
         return max(0, int(float(value)))
-    except (TypeError, ValueError, OverflowError):
-        return None
+    return None
 
 
 def _compact(payload: dict[str, Any]) -> dict[str, Any]:
@@ -84,7 +85,7 @@ def build_media(
     position = _seconds(current_time)
     progress = None
     if duration and position is not None:
-        progress = round((position / duration) * 100, 2)
+        progress = min(100.0, round((position / duration) * 100, 2))
     media: dict[str, Any] = {
         "media_type": media_type,
         "ids": normalize_ids(video_info.get("uniqueid"), media_type),
@@ -259,6 +260,7 @@ class FloppyClient:
         self.timeout = timeout
         self.session = session or requests.Session()
         self._debug = debug
+        self._provider_cache: dict[str, tuple[str, float]] = {}
 
     @property
     def base_url(self) -> str:
@@ -307,12 +309,15 @@ class FloppyClient:
         if not base_url:
             raise FloppyApiError("Floppy URL is not configured")
         if debug and payload:
-            import xbmc
+            try:
+                import xbmc
 
-            xbmc.log(
-                msg=f"HTTP Scrobbler for Floppy: DEBUG Payload {method} {path}: {payload}",
-                level=xbmc.LOGDEBUG,
-            )
+                xbmc.log(
+                    msg=f"HTTP Scrobbler for Floppy: DEBUG Payload {method} {path}: {payload}",
+                    level=xbmc.LOGDEBUG,
+                )
+            except ImportError:
+                pass
         headers = {"Accept": "application/json"}
         if api_key:
             headers["X-API-Key"] = api_key
@@ -328,7 +333,12 @@ class FloppyClient:
         )
 
     def get_preferred_provider(self, tmdb_id: str) -> str | None:
-        """Query Floppy for the user's preferred provider for a TMDB show ID."""
+        now = time.monotonic()
+        with self._lock:
+            if tmdb_id in self._provider_cache:
+                provider, ts = self._provider_cache[tmdb_id]
+                if now - ts < 3600:
+                    return provider
         try:
             response = self.request(
                 "GET",
@@ -338,7 +348,11 @@ class FloppyClient:
             )
             if response.status_code == 200:
                 data = _response_json(response)
-                return data.get("preferred_provider")
+                provider = data.get("preferred_provider")
+                if provider:
+                    with self._lock:
+                        self._provider_cache[tmdb_id] = (provider, now)
+                return provider
         except Exception as exc:  # noqa: BLE001
             try:
                 import xbmc
@@ -361,7 +375,7 @@ class FloppyClient:
         preferred = self.get_preferred_provider(str(tmdb_id))
         if preferred not in ("tmdb", "tvdb") or not ids.get(preferred):
             return
-        payload["_fallback_ids"] = dict(ids)
+        payload["_fallback_series_ids"] = dict(ids)
         payload["coordinate_source"] = preferred
         payload["ids"] = {preferred: str(ids[preferred])}
 
@@ -580,15 +594,18 @@ class FloppyClient:
         score = operation.get("score")
         season_number = media.get("season_number")
         episode_number = media.get("episode_number")
-        if (
-            season_number is None
-            or episode_number is None
-            or int(season_number) < 0
-            or int(episode_number) < 0
-        ):
+        if season_number is None or episode_number is None:
             raise FloppyApiError(
                 "Episode season and episode numbers are required for a Floppy rating"
             )
+        try:
+            s_num = int(season_number)
+            e_num = int(episode_number)
+            if s_num < 0 or e_num < 0:
+                raise ValueError
+        except (ValueError, TypeError):
+            raise FloppyApiError("Invalid season or episode number format")
+
         series_ids = {
             str(key).lower(): value
             for key, value in (media.get("series_ids") or {}).items()
@@ -619,8 +636,8 @@ class FloppyClient:
             path = "/media/tv/{}/{}/{}/episodes/{}/score/".format(
                 quote(target_source, safe=""),
                 quote(str(target_id), safe=""),
-                quote(str(int(season_number)), safe=""),
-                quote(str(int(episode_number)), safe=""),
+                quote(str(s_num), safe=""),
+                quote(str(e_num), safe=""),
             )
             response = self.request(
                 "PATCH",
