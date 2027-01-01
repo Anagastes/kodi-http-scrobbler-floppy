@@ -1,47 +1,22 @@
 # Changelog
 
-## 1.3.17
-
-### Fixed
-
-- Rating popup was still missing on automatic advance to the next episode: `onAVChange()` returned early when the item lookup yielded `None`, suppressing the `STOP` event. Since `onPlayBackStopped` does not fire in the auto-advance flow, `send_request(STOP)` – and therefore `rating_for_event()` – was never called at all (no popup and no skip log). `onAVChange()` again sends `STOP` on item change or missing item (1.3.9 behavior); duplicate stops are impossible because `video_info` is cleared.
-- `onInterval()` now refreshes playback times even when periodic interval updates are disabled, so stop/end progress values are current; interval events are still only sent when enabled.
-- Tests: AVChange without item / same item / new item, and interval time refresh with events enabled or disabled.
-
-## 1.3.16
-
-### Fixed
-
-- Rating popup could stay missing even with active rating settings: the 1.3.10 `update_time()` calls in `onPlayBackStopped`/`onPlayBackEnded` could overwrite valid playback times with `0` when the player already reported no duration, making `progress_percent` `None` so `rating_for_event()` skipped the dialog. `update_time()` now only accepts positive total times, keeps previous values on invalid readings or `RuntimeError`, and stop/end force a refresh even when `isPlaying()` is already `False`.
-- `rating_for_event()` now logs the skip reason (`progress` vs. `min_percentage`) at debug level, so `kodi.log` shows exactly why the dialog was not shown.
-- Tests: zero-total-time protection, forced refresh while not playing, no refresh without force, `RuntimeError` handling, and skip-reason logging.
-
-## 1.3.15
-
-### Fixed
-
-- Post-playback rating popup and playback tracking could silently stop working after the 1.3.10 "dynamic player ID" change: when the JSON-RPC `Player.GetActivePlayers` lookup yielded no player (and JSON-RPC errors were swallowed by the crash fix), `fetch_video_info()` returned `None`, leaving `video_info` empty – so stop/end callbacks returned early with no rating popup and no scrobbles. `fetch_video_info()` now falls back to `playerid 1` (the reliable 1.3.9 behavior) when no active player is reported, and logs the fallback at debug level. Adds tests for the fallback, the dynamic player ID, and failed item requests.
-
-## 1.3.14
-
-### Fixed
-
-- Hotfix for `database is locked` (`SQLITE_BUSY`) when queueing context-menu ratings: `contextmenu.py` no longer opens `queue.db` from a second process. Ratings are now handed off via atomic spool files (`profile/rating_spool/<id>.json`, written as tmp file + atomic rename), and the service imports them into the regular queue through `QueueHandler.process_spool_queue()` – using the same request/fallback chain as playback ratings. Failed database imports keep the spool file for the next retry; corrupt or invalid entries are quarantined as `.corrupt`. Because the rating `id` is reused as `Idempotency-Key`, a crash between database insert and spool-file removal cannot create duplicate ratings.
-
-## 1.3.13
-
-### Fixed
-
-- Episode ratings now fall back to the next provider source on HTTP 409 (`ambiguous_episode`): `rate_episode()` previously continued its source chain only on HTTP 404, so a score PATCH rejected with 409 `ambiguous_episode` failed immediately instead of trying the next source (for example TVDB after TMDB, then manual). The retryable-response check is shared with the scrobble/progress fallback chain through the newly public `is_retryable_response()` in `floppy_fallback.py`; non-ambiguous 409 responses still stop the chain.
-- Add `tests/test_episode_rating_fallback.py` covering the 409 fallback to the next source, the unchanged 404 fallback, non-ambiguous 409 short-circuiting, and chain exhaustion.
-
 ## 1.3.12
 
 ### Fixed
 
-- The post-playback rating prompt is no longer suppressed by the `mediatype.*` scrobbling toggles: ratings now depend only on the `rating.*` settings (`rating.event.*`, `rating.mediatype.*`, `rating.min_percentage`).
-- Removed the divergent coordinate-source and provider-hint logic in `contextmenu.py`: both entry points now use the shared `resolve_coordinate_source()` and `episode_provider_hints()` helpers from `floppy_client.py`. Previously the context menu forced `coordinate_source="tvdb"` when both TMDB and TVDB series IDs were present, while playback left the source undecided, leading to inconsistent rating targets and fallback order.
-- Context-menu ratings no longer block the context-menu script for minutes during multi-source TVDB searches: ratings are queued into the shared `queue.db` and delivered in the background by the service through the existing request/fallback chain. A notification (string 32045) confirms queuing.
+- **Rating popup after playback restored:** the post-playback rating dialog is no longer suppressed by the `mediatype.*` scrobbling toggles – ratings depend only on the `rating.*` settings (`rating.event.*`, `rating.mediatype.*`, `rating.min_percentage`).
+- **Rating popup on automatic episode advance restored:** `onAVChange()` again sends `STOP` when the item lookup yields no item or a different item (1.3.9 behavior). The previous guard suppressed it, so with auto-advance no stop event – and therefore no rating popup – was triggered (`onPlayBackStopped` does not fire in this flow).
+- **Playback tracking robustness:** `fetch_video_info()` falls back to `playerid 1` when the JSON-RPC active-player lookup yields no player (1.3.9 behavior) instead of silently dropping all tracking.
+- **Progress values at stop/end:** `update_time()` only accepts positive total times, keeps previous values on invalid readings or `RuntimeError`, and stop/end force a refresh even when `isPlaying()` is already `False`; `onInterval()` refreshes times even when periodic interval updates are disabled.
+- **Diagnostics:** `rating_for_event()` logs the skip reason (`progress` vs. `min_percentage`) at debug level.
+- **Episode rating fallback chain:** `rate_episode()` now continues to the next provider source on HTTP 409 `ambiguous_episode` (previously only HTTP 404), using the shared `is_retryable_response()` also used by the scrobble/progress fallback chain; non-ambiguous 409 responses still stop the chain.
+- **Coordinate-source unification:** `contextmenu.py` and playback now share `resolve_coordinate_source()` and `episode_provider_hints()` from `floppy_client.py`, removing divergent rating targets and fallback order.
+- **Context-menu rating delivery:** ratings are handed off via atomic spool files (`profile/rating_spool`) and imported by the service into the regular queue – no more blocking multi-source TVDB searches and no cross-process `queue.db` writes (`database is locked` on network shares). Failed imports are retried, corrupt entries quarantined; the rating `id` remains the `Idempotency-Key`, so no duplicates.
+
+### Added
+
+- Notification string 32045 (EN/DE) confirming queued context-menu ratings.
+- Extended test coverage (76 tests) for queue/spool handling, fallback chains, coordinate-source parity, popup behavior, and timing robustness.
 
 ## 1.3.11
 
