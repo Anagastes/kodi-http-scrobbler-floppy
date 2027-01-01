@@ -308,5 +308,83 @@ class ProgressCoordinateSourceTests(unittest.TestCase):
         self.assertEqual(session.request.call_count, 1)
 
 
+class RequestTimeoutTests(unittest.TestCase):
+    def _client(self, responses=None):
+        response = SimpleNamespace(status_code=200)
+        request = (
+            Mock(side_effect=responses) if responses else Mock(return_value=response)
+        )
+        session = SimpleNamespace(request=request)
+        client = floppy_client.FloppyClient(
+            base_url="http://floppy", api_key="token", session=session
+        )
+        return client, session
+
+    def test_episode_scrobble_uses_default_timeout(self):
+        client, session = self._client()
+
+        client.execute(
+            {
+                "id": "op-1",
+                "kind": "scrobble",
+                "payload": {
+                    "action": "start",
+                    "media_type": "episode",
+                    "ids": {"tmdb": "1095"},
+                    "coordinate_source": "tmdb",
+                },
+            }
+        )
+
+        args, kwargs = session.request.call_args
+        self.assertEqual(args[0], "POST")
+        self.assertEqual(kwargs["timeout"], 10)
+
+    def test_episode_progress_uses_default_timeout(self):
+        client, session = self._client()
+
+        client.execute(
+            {
+                "id": "op-2",
+                "kind": "progress",
+                "payload": {
+                    "media_type": "episode",
+                    "ids": {"tmdb": "1095"},
+                    "coordinate_source": "tmdb",
+                    "position_seconds": 10,
+                },
+            }
+        )
+
+        args, kwargs = session.request.call_args
+        self.assertEqual(args[0], "PUT")
+        self.assertEqual(kwargs["timeout"], 10)
+
+    def test_failed_provider_preference_is_cached(self):
+        not_found = SimpleNamespace(status_code=404, text="")
+        ok = SimpleNamespace(status_code=200)
+        client, session = self._client(responses=[not_found, ok, ok])
+        operation = {
+            "id": "op-3",
+            "kind": "progress",
+            "payload": {
+                "media_type": "episode",
+                "ids": {"tmdb": "48866"},
+                "position_seconds": 10,
+            },
+        }
+
+        client.execute(operation)
+        client.execute({**operation, "id": "op-4"})
+
+        pref_calls = [
+            call
+            for call in session.request.call_args_list
+            if "provider-preference" in call.args[1]
+        ]
+        self.assertEqual(len(pref_calls), 1)
+        self.assertEqual(session.request.call_count, 3)
+
+
 if __name__ == "__main__":
     unittest.main()

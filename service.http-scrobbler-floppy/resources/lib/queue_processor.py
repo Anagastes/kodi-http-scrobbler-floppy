@@ -218,19 +218,22 @@ class QueueHandler(ThreadLoop):
 
     def process_input_queue(self) -> bool:
         operations = []
+        try:
+            operations.append(self.input_queue.get(timeout=0.1))
+        except queue.Empty:
+            return False
         while True:
             try:
-                operations.append(self.input_queue.get(timeout=0.1))
+                operations.append(self.input_queue.get_nowait())
             except queue.Empty:
                 break
-        if operations:
-            self.database.add_events_batch(operations)
-            return True
-        return False
+        self.database.add_events_batch(operations)
+        return True
 
     def process_request_queue_batch(self, batch_size: int = 10) -> int:
+        capacity = max(0, batch_size - self.request_queue.qsize())
         claimed = 0
-        for _ in range(batch_size):
+        for _ in range(capacity):
             queue_item = self.database.claim_next_event()
             if not queue_item:
                 break

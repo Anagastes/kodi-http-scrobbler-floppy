@@ -260,7 +260,7 @@ class FloppyClient:
         self.timeout = timeout
         self.session = session or requests.Session()
         self._debug = debug
-        self._provider_cache: dict[str, tuple[str, float]] = {}
+        self._provider_cache: dict[str, tuple[str | None, float]] = {}
 
     @property
     def base_url(self) -> str:
@@ -335,10 +335,10 @@ class FloppyClient:
     def get_preferred_provider(self, tmdb_id: str) -> str | None:
         now = time.monotonic()
         with self._lock:
-            if tmdb_id in self._provider_cache:
-                provider, ts = self._provider_cache[tmdb_id]
-                if now - ts < 3600:
-                    return provider
+            cached = self._provider_cache.get(tmdb_id)
+            if cached is not None and now - cached[1] < 3600:
+                return cached[0]
+        provider = None
         try:
             response = self.request(
                 "GET",
@@ -347,12 +347,7 @@ class FloppyClient:
                 timeout=5,
             )
             if response.status_code == 200:
-                data = _response_json(response)
-                provider = data.get("preferred_provider")
-                if provider:
-                    with self._lock:
-                        self._provider_cache[tmdb_id] = (provider, now)
-                return provider
+                provider = _response_json(response).get("preferred_provider")
         except Exception as exc:  # noqa: BLE001
             try:
                 import xbmc
@@ -363,7 +358,9 @@ class FloppyClient:
                 )
             except ImportError:
                 pass
-        return None
+        with self._lock:
+            self._provider_cache[tmdb_id] = (provider, now)
+        return provider
 
     def _ensure_coordinate_source(self, payload: dict[str, Any]) -> None:
         if payload.get("media_type") != "episode" or payload.get("coordinate_source"):
@@ -436,17 +433,11 @@ class FloppyClient:
             payload = dict(operation.get("payload") or {})
             payload["client_event_id"] = operation_id
             self._ensure_coordinate_source(payload)
-            timeout = (
-                max(self.timeout, TV_SEARCH_TIMEOUT)
-                if payload.get("media_type") == "episode"
-                else None
-            )
             return self._request_with_ambiguous_fallback(
                 "POST",
                 "/scrobble/",
                 payload,
                 idempotency_key=operation_id,
-                timeout=timeout,
             )
         if kind == "progress":
             payload = dict(operation.get("payload") or {})
