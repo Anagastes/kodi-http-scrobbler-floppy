@@ -8,6 +8,7 @@ from collections.abc import Callable
 class ThreadLoop(threading.Thread, ABC):
     def __init__(self, wait_timeout: float = 0.5) -> None:
         super().__init__()
+        self.daemon = True
         self.wait_timeout = wait_timeout
         self.stop_event = threading.Event()
 
@@ -35,12 +36,15 @@ class ThreadLoop(threading.Thread, ABC):
 class IntervalTimer(threading.Thread):
     def __init__(self, interval: int, callback: Callable) -> None:
         super().__init__()
+        self.daemon = True
         self.interval = interval
         self.callback = callback
         self.stop_event = threading.Event()
 
     def stop(self) -> None:
         self.stop_event.set()
+        if threading.current_thread() is not self and self.is_alive():
+            self.join(timeout=5)
 
     def run(self) -> None:
         while not self.stop_event.is_set():

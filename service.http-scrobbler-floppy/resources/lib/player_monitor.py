@@ -129,19 +129,28 @@ class PlayerMonitor(xbmc.Player):
         }
 
     def send_request(self, event_type: EventType) -> None:
-        if not self.settings.getBool(f"event.{event_type.value}"):
+        send_event = self.settings.getBool(f"event.{event_type.value}")
+        wants_rating = event_type in (EventType.STOP, EventType.END) and (
+            self.settings.getBool(f"rating.event.{event_type.value}")
+        )
+        if not send_event and not wants_rating:
             return
         if self.configuration_error():
             return
         media = self.current_media()
         if not media:
             return
-        if not self.settings.getBool("mediatype.{}".format(media.get("media_type"))):
-            return
-        if not media.get("ids"):
-            log_message("No Floppy-compatible provider ID found", level=xbmc.LOGERROR)
+        media_type = media.get("media_type")
+        if not self.settings.getBool(f"mediatype.{media_type}"):
             return
         if event_type in (EventType.SEEK, EventType.INTERVAL):
+            if not send_event:
+                return
+            if not media.get("ids"):
+                log_message(
+                    "No Floppy-compatible provider ID found", level=xbmc.LOGERROR
+                )
+                return
             payload = build_progress_payload(media)
             if not payload:
                 return
@@ -149,23 +158,28 @@ class PlayerMonitor(xbmc.Player):
                 self.operation("progress", event_type, media, payload)
             )
             return
-        rating = self.rating_for_event(event_type, media)
-        played_at = None
-        if event_type in (EventType.STOP, EventType.END):
-            played_at = datetime.datetime.now().astimezone().isoformat()
-        payload = build_scrobble_payload(media, event_type.value, played_at=played_at)
-        self.queue_processor.queue_handler.add_event(
-            self.operation("scrobble", event_type, media, payload)
-        )
-        if rating is not None:
-            rating_kind = (
-                "movie_rating"
-                if media.get("media_type") == "movie"
-                else "episode_rating"
+        if send_event and not media.get("ids"):
+            log_message("No Floppy-compatible provider ID found", level=xbmc.LOGERROR)
+            send_event = False
+        if send_event:
+            played_at = None
+            if event_type in (EventType.STOP, EventType.END):
+                played_at = datetime.datetime.now().astimezone().isoformat()
+            payload = build_scrobble_payload(
+                media, event_type.value, played_at=played_at
             )
             self.queue_processor.queue_handler.add_event(
-                self.operation(rating_kind, event_type, media, score=rating)
+                self.operation("scrobble", event_type, media, payload)
             )
+        if wants_rating:
+            rating = self.rating_for_event(event_type, media)
+            if rating is not None:
+                rating_kind = (
+                    "movie_rating" if media_type == "movie" else "episode_rating"
+                )
+                self.queue_processor.queue_handler.add_event(
+                    self.operation(rating_kind, event_type, media, score=rating)
+                )
 
     def fetch_video_info(self) -> dict | None:
         player_id = get_active_player_id()

@@ -160,5 +160,74 @@ class PlayerMonitorSeekTests(unittest.TestCase):
         self.assertEqual(rating["media"]["series_ids"], {"tvdb": "81189"})
 
 
+class PlayerMonitorRatingTests(unittest.TestCase):
+    def make_rating_monitor(self, module, video_info, event_enabled):
+        monitor, add_event = make_monitor(module)
+        monitor.video_info = video_info
+        monitor.addon = SimpleNamespace(getLocalizedString=lambda _key: "Rating")
+        monitor.settings = SimpleNamespace(
+            getBool=lambda key: {
+                "mediatype.movie": True,
+                "mediatype.episode": True,
+                "rating.event.stop": True,
+                "rating.event.end": True,
+                "rating.mediatype.movie": True,
+                "rating.mediatype.episode": True,
+                f"event.{event_enabled}": event_enabled in ("stop", "end"),
+            }.get(key, False),
+            getInt=lambda _key: 0,
+        )
+        dialog = SimpleNamespace(select=Mock(return_value=8))
+        return monitor, add_event, dialog
+
+    def test_rating_prompt_works_when_stop_scrobble_disabled(self):
+        module = load_player_monitor()
+        monitor, add_event, dialog = self.make_rating_monitor(
+            module,
+            {"type": "movie", "label": "Movie", "uniqueid": {"tmdb": "603"}},
+            event_enabled="end",
+        )
+
+        with patch.object(module.xbmcgui, "Dialog", return_value=dialog):
+            monitor.send_request(module.EventType.STOP)
+
+        self.assertEqual(add_event.call_count, 1)
+        operation = add_event.call_args.args[0]
+        self.assertEqual(operation["kind"], "movie_rating")
+        self.assertEqual(operation["score"], 8)
+
+    def test_rating_prompt_works_without_provider_ids(self):
+        module = load_player_monitor()
+        monitor, add_event, dialog = self.make_rating_monitor(
+            module,
+            {"type": "movie", "label": "Movie", "uniqueid": {}},
+            event_enabled="stop",
+        )
+
+        with patch.object(module.xbmcgui, "Dialog", return_value=dialog):
+            monitor.send_request(module.EventType.STOP)
+
+        self.assertEqual(add_event.call_count, 1)
+        operation = add_event.call_args.args[0]
+        self.assertEqual(operation["kind"], "movie_rating")
+        self.assertEqual(operation["score"], 8)
+
+    def test_stop_scrobble_is_queued_before_rating_dialog(self):
+        module = load_player_monitor()
+        monitor, add_event, dialog = self.make_rating_monitor(
+            module,
+            {"type": "movie", "label": "Movie", "uniqueid": {"tmdb": "603"}},
+            event_enabled="stop",
+        )
+
+        with patch.object(module.xbmcgui, "Dialog", return_value=dialog):
+            monitor.send_request(module.EventType.STOP)
+
+        self.assertEqual(add_event.call_count, 2)
+        scrobble, rating = [call.args[0] for call in add_event.call_args_list]
+        self.assertEqual(scrobble["kind"], "scrobble")
+        self.assertEqual(rating["kind"], "movie_rating")
+
+
 if __name__ == "__main__":
     unittest.main()
