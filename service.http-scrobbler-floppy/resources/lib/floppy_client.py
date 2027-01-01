@@ -10,9 +10,9 @@ from urllib.parse import quote
 import requests
 
 try:
-    from resources.lib.floppy_fallback import run_with_fallback
+    from resources.lib.floppy_fallback import is_retryable_response, run_with_fallback
 except ImportError:
-    from floppy_fallback import run_with_fallback
+    from floppy_fallback import is_retryable_response, run_with_fallback
 
 TV_SEARCH_TIMEOUT = 45
 
@@ -636,7 +636,7 @@ class FloppyClient:
                 {"score": score},
                 idempotency_key=str(operation.get("id")),
             )
-            if response.status_code == 404 or (
+            if is_retryable_response(response) or (
                 target_source not in ("tmdb", "tvdb", "manual")
                 and response.status_code >= 400
             ):
