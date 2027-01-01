@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.3.10
+## 1.3.11
 
 ### Stability & Thread Safety
 
@@ -41,6 +41,8 @@
 - Restart-friendly CI with independent `test`, `package`, and `release` jobs plus a `workflow_dispatch` trigger.
 - Run tests and Ruff on every pull request commit before merge instead of only after merge against the base branch.
 - Limit `contents: write` to the package and release jobs and pin the Ruff version in CI.
+
+## pre-release 1.3.10 (Published as 1.3.11)
 
 ## 1.3.9
 
