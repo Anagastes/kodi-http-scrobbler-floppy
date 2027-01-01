@@ -17,7 +17,7 @@ def _log(message: str) -> None:
         xbmc.log("HTTP Scrobbler for Floppy: " + message, xbmc.LOGDEBUG)
 
 
-def _retryable(response: Any) -> bool:
+def is_retryable_response(response: Any) -> bool:
     if response is None or response.status_code not in RETRY_STATUS:
         return False
     if response.status_code == 404:
@@ -80,7 +80,7 @@ def run_with_fallback(
     series_ids = payload.pop("_fallback_series_ids", None) or {}
     episode_ids = payload.pop("_episode_ids", None) or {}
     response = send(payload)
-    if not _retryable(response):
+    if not is_retryable_response(response):
         return response
     for variant in build_variants(payload, series_ids, episode_ids):
         _log(
@@ -88,6 +88,6 @@ def run_with_fallback(
             f"coordinate_source={variant.get('coordinate_source')}"
         )
         response = send(variant)
-        if not _retryable(response):
+        if not is_retryable_response(response):
             return response
     return response

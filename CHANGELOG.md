@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.13
+
+### Fixed
+
+- Episode ratings now fall back to the next provider source on HTTP 409 (`ambiguous_episode`): `rate_episode()` previously continued its source chain only on HTTP 404, so a score PATCH rejected with 409 `ambiguous_episode` failed immediately instead of trying the next source (for example TVDB after TMDB, then manual). The retryable-response check is shared with the scrobble/progress fallback chain through the newly public `is_retryable_response()` in `floppy_fallback.py`; non-ambiguous 409 responses still stop the chain.
+- Add `tests/test_episode_rating_fallback.py` covering the 409 fallback to the next source, the unchanged 404 fallback, non-ambiguous 409 short-circuiting, and chain exhaustion.
+
 ## 1.3.12
 
 ### Fixed
