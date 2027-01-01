@@ -97,6 +97,11 @@ class PlayerMonitor(xbmc.Player):
             return None
         progress = media.get("progress_percent")
         if progress is None or progress < self.settings.getInt("rating.min_percentage"):
+            log_message(
+                f"Rating skipped for {event_type.value}: progress={progress}, "
+                f"min_percentage={self.settings.getInt('rating.min_percentage')}",
+                level=xbmc.LOGDEBUG,
+            )
             return None
         rating = xbmcgui.Dialog().select(
             heading=self.addon.getLocalizedString(32029),
@@ -247,14 +252,17 @@ class PlayerMonitor(xbmc.Player):
         self._seek_started_at = None
         self._seek_target = None
 
-    def update_time(self) -> None:
-        if not self.isPlaying():
+    def update_time(self, force: bool = False) -> None:
+        if not force and not self.isPlaying():
             return
         try:
-            self.total_time = self.getTotalTime()
-            self.current_time = self.getTime()
+            total_time = self.getTotalTime()
+            current_time = self.getTime()
         except RuntimeError:
             return
+        if total_time and total_time > 0:
+            self.total_time = total_time
+            self.current_time = current_time
 
     def onAVStarted(self) -> None:
         self.video_info = self.fetch_video_info()
@@ -293,7 +301,7 @@ class PlayerMonitor(xbmc.Player):
     def onPlayBackStopped(self) -> None:
         if not self.video_info:
             return
-        self.update_time()
+        self.update_time(force=True)
         self.send_request(EventType.STOP)
         self.video_info = None
         self.stop_interval_timer()
@@ -303,7 +311,7 @@ class PlayerMonitor(xbmc.Player):
     def onPlayBackEnded(self) -> None:
         if not self.video_info:
             return
-        self.update_time()
+        self.update_time(force=True)
         if self._seek_ended_early():
             self.send_request(EventType.STOP)
         else:

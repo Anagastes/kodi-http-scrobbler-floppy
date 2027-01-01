@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.16
+
+### Fixed
+
+- Rating popup could stay missing even with active rating settings: the 1.3.10 `update_time()` calls in `onPlayBackStopped`/`onPlayBackEnded` could overwrite valid playback times with `0` when the player already reported no duration, making `progress_percent` `None` so `rating_for_event()` skipped the dialog. `update_time()` now only accepts positive total times, keeps previous values on invalid readings or `RuntimeError`, and stop/end force a refresh even when `isPlaying()` is already `False`.
+- `rating_for_event()` now logs the skip reason (`progress` vs. `min_percentage`) at debug level, so `kodi.log` shows exactly why the dialog was not shown.
+- Tests: zero-total-time protection, forced refresh while not playing, no refresh without force, `RuntimeError` handling, and skip-reason logging.
+
 ## 1.3.15
 
 ### Fixed
