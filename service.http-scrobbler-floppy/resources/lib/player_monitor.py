@@ -141,10 +141,9 @@ class PlayerMonitor(xbmc.Player):
         if not media:
             return
         media_type = media.get("media_type")
-        if not self.settings.getBool(f"mediatype.{media_type}"):
-            return
+        mediatype_enabled = self.settings.getBool(f"mediatype.{media_type}")
         if event_type in (EventType.SEEK, EventType.INTERVAL):
-            if not send_event:
+            if not send_event or not mediatype_enabled:
                 return
             if not media.get("ids"):
                 log_message(
@@ -158,6 +157,8 @@ class PlayerMonitor(xbmc.Player):
                 self.operation("progress", event_type, media, payload)
             )
             return
+        if send_event and not mediatype_enabled:
+            send_event = False
         if send_event and not media.get("ids"):
             log_message("No Floppy-compatible provider ID found", level=xbmc.LOGERROR)
             send_event = False

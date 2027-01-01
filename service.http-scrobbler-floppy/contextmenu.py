@@ -3,14 +3,22 @@ from __future__ import annotations
 import os
 import sys
 import uuid
+from pathlib import Path
 
 import xbmc
 import xbmcaddon
 import xbmcgui
+import xbmcvfs
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from resources.lib.floppy_client import FloppyClient, normalize_base_url, normalize_ids
+from resources.lib.floppy_client import (
+    episode_provider_hints,
+    normalize_base_url,
+    normalize_ids,
+    resolve_coordinate_source,
+)
+from resources.lib.queue_processor import Database
 from resources.lib.utils import jsonrpc_request, log_message
 
 
@@ -78,27 +86,30 @@ def media_from_listitem() -> dict | None:
         episode = tag.getEpisode()
         ids = unique_ids(tag)
         series_ids = series_ids_from_tag(tag)
-        coordinate_source = None
-        if ids.get("tvdb") and series_ids.get("tvdb"):
-            coordinate_source = "tvdb"
-        elif ids.get("tmdb") and series_ids.get("tmdb") or series_ids.get("tmdb"):
-            coordinate_source = "tmdb"
-        elif series_ids.get("tvdb"):
-            coordinate_source = "tvdb"
+        episode_ids = normalize_ids(ids, "episode")
         return {
             "media_type": "episode",
             "ids": ids,
             "series_ids": series_ids,
-            "coordinate_source": coordinate_source,
-            "provider_hints": [
-                key for key in ("tmdb", "tvdb", "manual") if ids.get(key)
-            ],
+            "coordinate_source": resolve_coordinate_source(series_ids, episode_ids),
+            "provider_hints": episode_provider_hints(episode_ids),
             "title": title,
             "series_title": tag.getTVShowTitle(),
             "season_number": season if season >= 0 else None,
             "episode_number": episode if episode >= 0 else None,
         }
     return None
+
+
+def queue_rating(operation: dict, addon) -> None:
+    profile_dir = Path(xbmcvfs.translatePath(addon.getAddonInfo("profile")))
+    profile_dir.mkdir(parents=True, exist_ok=True)
+    database = Database(profile_dir.joinpath("queue.db"))
+    try:
+        database.init_db()
+        database.add_event(operation)
+    finally:
+        database.close()
 
 
 def main() -> None:
@@ -150,35 +161,23 @@ def main() -> None:
         "media": media,
         "score": rating,
     }
-    client = FloppyClient(base_url=base_url, api_key=api_key)
     try:
-        response = client.execute(operation)
-        if response.status_code >= 400:
-            text = (response.text or "")[:500]
-            log_message(
-                f"Floppy rating failed with HTTP {response.status_code}: {text}",
-                level=xbmc.LOGERROR,
-            )
-            xbmcgui.Dialog().notification(
-                addon.getAddonInfo("name"),
-                addon.getLocalizedString(32043),
-                xbmcgui.NOTIFICATION_ERROR,
-            )
-        else:
-            xbmcgui.Dialog().notification(
-                addon.getAddonInfo("name"),
-                addon.getLocalizedString(32042),
-                xbmcgui.NOTIFICATION_INFO,
-            )
+        queue_rating(operation, addon)
     except Exception as exception:  # noqa: BLE001
-        log_message(f"Floppy rating failed: {exception}", level=xbmc.LOGERROR)
+        log_message(
+            f"Could not queue Floppy rating: {exception}", level=xbmc.LOGERROR
+        )
         xbmcgui.Dialog().notification(
             addon.getAddonInfo("name"),
             addon.getLocalizedString(32043),
             xbmcgui.NOTIFICATION_ERROR,
         )
-    finally:
-        client.session.close()
+        return
+    xbmcgui.Dialog().notification(
+        addon.getAddonInfo("name"),
+        addon.getLocalizedString(32045),
+        xbmcgui.NOTIFICATION_INFO,
+    )
 
 
 if __name__ == "__main__":

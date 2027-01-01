@@ -7,6 +7,14 @@
 - Episode ratings now fall back to the next provider source on HTTP 409 (`ambiguous_episode`): `rate_episode()` previously continued its source chain only on HTTP 404, so a score PATCH rejected with 409 `ambiguous_episode` failed immediately instead of trying the next source (for example TVDB after TMDB, then manual). The retryable-response check is shared with the scrobble/progress fallback chain through the newly public `is_retryable_response()` in `floppy_fallback.py`; non-ambiguous 409 responses still stop the chain.
 - Add `tests/test_episode_rating_fallback.py` covering the 409 fallback to the next source, the unchanged 404 fallback, non-ambiguous 409 short-circuiting, and chain exhaustion.
 
+## 1.3.12
+
+### Fixed
+
+- The post-playback rating prompt is no longer suppressed by the `mediatype.*` scrobbling toggles: ratings now depend only on the `rating.*` settings (`rating.event.*`, `rating.mediatype.*`, `rating.min_percentage`).
+- Removed the divergent coordinate-source and provider-hint logic in `contextmenu.py`: both entry points now use the shared `resolve_coordinate_source()` and `episode_provider_hints()` helpers from `floppy_client.py`. Previously the context menu forced `coordinate_source="tvdb"` when both TMDB and TVDB series IDs were present, while playback left the source undecided, leading to inconsistent rating targets and fallback order.
+- Context-menu ratings no longer block the context-menu script for minutes during multi-source TVDB searches: ratings are queued into the shared `queue.db` and delivered in the background by the service through the existing request/fallback chain. A notification (string 32045) confirms queuing.
+
 ## 1.3.11
 
 ### Stability & Thread Safety

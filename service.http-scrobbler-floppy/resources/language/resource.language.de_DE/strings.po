@@ -177,3 +177,7 @@ msgstr "Bewertung konnte nicht an Floppy gesendet werden"
 msgctxt "#32044"
 msgid "Debug: Log payloads"
 msgstr "Debug: Payloads loggen"
+
+msgctxt "#32045"
+msgid "Rating queued - sending to Floppy in the background"
+msgstr "Bewertung vorgemerkt - Versand an Floppy im Hintergrund"

@@ -1,14 +1,19 @@
 import importlib.util
+import json
+import sqlite3
 import sys
 import types
 import unittest
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import Mock, call, patch
 
 ADDON_DIR = Path(__file__).parents[1] / "service.http-scrobbler-floppy"
 if str(ADDON_DIR) not in sys.path:
     sys.path.insert(0, str(ADDON_DIR))
+
+from resources.lib import floppy_client
 
 
 def load_contextmenu():
@@ -19,10 +24,13 @@ def load_contextmenu():
     xbmc.executeJSONRPC = Mock(return_value="{}")
     xbmcaddon = types.ModuleType("xbmcaddon")
     xbmcgui = types.ModuleType("xbmcgui")
+    xbmcvfs = types.ModuleType("xbmcvfs")
+    xbmcvfs.translatePath = lambda path: path
     stubs = {
         "xbmc": xbmc,
         "xbmcaddon": xbmcaddon,
         "xbmcgui": xbmcgui,
+        "xbmcvfs": xbmcvfs,
     }
     spec = importlib.util.spec_from_file_location(
         "contextmenu_rating_test", ADDON_DIR / "contextmenu.py"
@@ -66,12 +74,12 @@ class ContextMenuRatingTests(unittest.TestCase):
             getVideoInfoTag=lambda: EpisodeTag(), getLabel=lambda: "Pilot"
         )
 
-    def test_episode_rating_uses_library_series_ids_directly(self):
+    def test_episode_rating_resolves_like_playback_with_both_series_providers(self):
         response = SimpleNamespace(
             status_code=200, text="", json=lambda: {"results": []}
         )
         session = SimpleNamespace(request=Mock(return_value=response))
-        client = self.module.FloppyClient(
+        client = floppy_client.FloppyClient(
             base_url="http://floppy", api_key="token", session=session
         )
         with patch.object(
@@ -95,7 +103,9 @@ class ContextMenuRatingTests(unittest.TestCase):
             })
 
         self.assertIs(result, response)
-        self.assertEqual(media["coordinate_source"], "tvdb")
+        # Both series providers present -> no forced coordinate source, the
+        # shared resolver picks the first series provider like playback does.
+        self.assertIsNone(media["coordinate_source"])
         self.assertEqual(
             rpc.call_args_list,
             [
@@ -115,10 +125,81 @@ class ContextMenuRatingTests(unittest.TestCase):
             args,
             (
                 "PATCH",
-                "http://floppy/api/v1/media/tv/tvdb/81189/1/episodes/2/score/",
+                "http://floppy/api/v1/media/tv/tmdb/1396/1/episodes/2/score/",
             ),
         )
         self.assertEqual(kwargs["json"], {"score": 8})
+
+    def test_episode_rating_uses_tvdb_directly_when_only_tvdb_series(self):
+        response = SimpleNamespace(status_code=200, text="")
+        session = SimpleNamespace(request=Mock(return_value=response))
+        client = floppy_client.FloppyClient(
+            base_url="http://floppy", api_key="token", session=session
+        )
+        with patch.object(
+            self.module,
+            "jsonrpc_request",
+            side_effect=[
+                {"episodedetails": {"tvshowid": 42}},
+                {"tvshowdetails": {"uniqueid": {"tvdb": "81189"}}},
+            ],
+        ):
+            media = self.module.media_from_listitem()
+            client.execute({
+                "id": "rating-id",
+                "kind": "episode_rating",
+                "score": 8,
+                "media": media,
+            })
+
+        self.assertEqual(media["coordinate_source"], "tvdb")
+        args, _kwargs = session.request.call_args
+        self.assertEqual(
+            args,
+            (
+                "PATCH",
+                "http://floppy/api/v1/media/tv/tvdb/81189/1/episodes/2/score/",
+            ),
+        )
+
+    def test_coordinate_source_and_hints_match_playback_build_media(self):
+        series_cases = [
+            {"tmdb": "1396", "tvdb": "81189"},
+            {"tvdb": "81189"},
+            {"tmdb": "1396"},
+            {},
+        ]
+        for series_uniqueid in series_cases:
+            with self.subTest(series_uniqueid=series_uniqueid):
+                with patch.object(
+                    self.module,
+                    "jsonrpc_request",
+                    side_effect=[
+                        {"episodedetails": {"tvshowid": 42}},
+                        {"tvshowdetails": {"uniqueid": series_uniqueid}},
+                    ],
+                ):
+                    media = self.module.media_from_listitem()
+                playback = floppy_client.build_media(
+                    {
+                        "type": "episode",
+                        "label": "Pilot",
+                        "showtitle": "Example Show",
+                        "season": 1,
+                        "episode": 2,
+                        "uniqueid": {"tvdb": "303821"},
+                        "tvshow": {"uniqueid": series_uniqueid},
+                    },
+                    total_time=1200,
+                    current_time=1200,
+                )
+                self.assertEqual(
+                    media.get("coordinate_source"),
+                    playback.get("coordinate_source"),
+                )
+                self.assertEqual(
+                    media["provider_hints"], playback["provider_hints"]
+                )
 
     def test_episode_rating_keeps_fallback_without_library_show_id(self):
         sys.listitem = SimpleNamespace(
@@ -144,6 +225,72 @@ class ContextMenuRatingTests(unittest.TestCase):
         rpc.assert_called_once_with(
             "VideoLibrary.GetEpisodeDetails",
             {"episodeid": 7, "properties": ["tvshowid"]},
+        )
+
+
+class MovieTag:
+    def getMediaType(self):
+        return "movie"
+
+    def getTitle(self):
+        return "Movie"
+
+    def getYear(self):
+        return 2020
+
+    def getUniqueID(self, key):
+        return {"tmdb": "603"}.get(key, "")
+
+
+class ContextMenuQueueTests(unittest.TestCase):
+    def setUp(self):
+        self.module = load_contextmenu()
+        self.module.xbmcgui.NOTIFICATION_INFO = 1
+        self.module.xbmcgui.NOTIFICATION_ERROR = 2
+
+    def test_main_queues_rating_into_shared_database_without_http(self):
+        with TemporaryDirectory() as tmp:
+            sys.listitem = SimpleNamespace(
+                getVideoInfoTag=lambda: MovieTag(), getLabel=lambda: "Movie"
+            )
+            addon = SimpleNamespace(
+                getAddonInfo=lambda key: {
+                    "name": "HTTP Scrobbler for Floppy",
+                    "profile": tmp,
+                }.get(key, ""),
+                getLocalizedString=lambda key: str(key),
+                getSettings=lambda: SimpleNamespace(
+                    getString=lambda key: {
+                        "url": "http://floppy",
+                        "api_key": "token",
+                    }.get(key, "")
+                ),
+            )
+            dialog = SimpleNamespace(select=Mock(return_value=8), notification=Mock())
+            with (
+                patch.object(
+                    self.module.xbmcaddon, "Addon", return_value=addon, create=True
+                ),
+                patch.object(
+                    self.module.xbmcgui, "Dialog", return_value=dialog, create=True
+                ),
+            ):
+                self.module.main()
+
+            connection = sqlite3.connect(Path(tmp) / "queue.db")
+            rows = connection.execute(
+                "SELECT type, payload, status FROM event_queue"
+            ).fetchall()
+            connection.close()
+
+        self.assertEqual(len(rows), 1)
+        kind, payload, status = rows[0]
+        self.assertEqual(kind, "movie_rating")
+        self.assertEqual(json.loads(payload)["score"], 8)
+        self.assertEqual(json.loads(payload)["media"]["ids"], {"tmdb": "603"})
+        self.assertEqual(status, 1)
+        dialog.notification.assert_called_once_with(
+            "HTTP Scrobbler for Floppy", "32045", 1
         )
 
 

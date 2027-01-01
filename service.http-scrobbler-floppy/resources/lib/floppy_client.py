@@ -73,6 +73,24 @@ def _compact(payload: dict[str, Any]) -> dict[str, Any]:
     return {key: value for key, value in payload.items() if value is not None}
 
 
+def resolve_coordinate_source(
+    series_ids: dict[str, Any], episode_ids: dict[str, Any]
+) -> str | None:
+    if series_ids.get("tvdb") and series_ids.get("tmdb"):
+        return None
+    if episode_ids.get("tvdb") and series_ids.get("tvdb"):
+        return "tvdb"
+    if series_ids.get("tmdb"):
+        return "tmdb"
+    if series_ids.get("tvdb"):
+        return "tvdb"
+    return None
+
+
+def episode_provider_hints(episode_ids: dict[str, Any]) -> list[str]:
+    return [key for key in ("tmdb", "tvdb", "imdb") if episode_ids.get(key)]
+
+
 def build_media(
     video_info: dict[str, Any], total_time: Any = None, current_time: Any = None
 ) -> dict[str, Any] | None:
@@ -108,24 +126,15 @@ def build_media(
                 "ids": series_ids or direct_episode_ids,
                 "series_ids": series_ids,
                 "episode_ids": episode_ids,
-                "provider_hints": [
-                    key for key in ("tmdb", "tvdb", "imdb") if episode_ids.get(key)
-                ],
+                "provider_hints": episode_provider_hints(episode_ids),
                 "series_title": video_info.get("showtitle"),
                 "season_number": video_info.get("season"),
                 "episode_number": video_info.get("episode"),
             }
         )
-        has_tvdb = bool(series_ids.get("tvdb"))
-        has_tmdb = bool(series_ids.get("tmdb"))
-        if has_tvdb and has_tmdb:
-            pass
-        elif episode_ids.get("tvdb") and series_ids.get("tvdb"):
-            media["coordinate_source"] = "tvdb"
-        elif episode_ids.get("tmdb") and series_ids.get("tmdb") or series_ids.get("tmdb"):
-            media["coordinate_source"] = "tmdb"
-        elif series_ids.get("tvdb"):
-            media["coordinate_source"] = "tvdb"
+        coordinate_source = resolve_coordinate_source(series_ids, episode_ids)
+        if coordinate_source:
+            media["coordinate_source"] = coordinate_source
     return media
 
 
