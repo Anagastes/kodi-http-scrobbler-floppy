@@ -1,6 +1,5 @@
 import importlib.util
 import json
-import sqlite3
 import sys
 import types
 import unittest
@@ -248,7 +247,7 @@ class ContextMenuQueueTests(unittest.TestCase):
         self.module.xbmcgui.NOTIFICATION_INFO = 1
         self.module.xbmcgui.NOTIFICATION_ERROR = 2
 
-    def test_main_queues_rating_into_shared_database_without_http(self):
+    def test_main_queues_rating_as_spool_file_without_database_access(self):
         with TemporaryDirectory() as tmp:
             sys.listitem = SimpleNamespace(
                 getVideoInfoTag=lambda: MovieTag(), getLabel=lambda: "Movie"
@@ -277,18 +276,14 @@ class ContextMenuQueueTests(unittest.TestCase):
             ):
                 self.module.main()
 
-            connection = sqlite3.connect(Path(tmp) / "queue.db")
-            rows = connection.execute(
-                "SELECT type, payload, status FROM event_queue"
-            ).fetchall()
-            connection.close()
+            spool_files = list((Path(tmp) / "rating_spool").glob("*.json"))
+            self.assertEqual(len(spool_files), 1)
+            payload = json.loads(spool_files[0].read_text(encoding="utf-8"))
+            self.assertEqual(payload["kind"], "movie_rating")
+            self.assertEqual(payload["score"], 8)
+            self.assertEqual(payload["media"]["ids"], {"tmdb": "603"})
+            self.assertFalse((Path(tmp) / "queue.db").exists())
 
-        self.assertEqual(len(rows), 1)
-        kind, payload, status = rows[0]
-        self.assertEqual(kind, "movie_rating")
-        self.assertEqual(json.loads(payload)["score"], 8)
-        self.assertEqual(json.loads(payload)["media"]["ids"], {"tmdb": "603"})
-        self.assertEqual(status, 1)
         dialog.notification.assert_called_once_with(
             "HTTP Scrobbler for Floppy", "32045", 1
         )

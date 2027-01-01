@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.14
+
+### Fixed
+
+- Hotfix for `database is locked` (`SQLITE_BUSY`) when queueing context-menu ratings: `contextmenu.py` no longer opens `queue.db` from a second process. Ratings are now handed off via atomic spool files (`profile/rating_spool/<id>.json`, written as tmp file + atomic rename), and the service imports them into the regular queue through `QueueHandler.process_spool_queue()` – using the same request/fallback chain as playback ratings. Failed database imports keep the spool file for the next retry; corrupt or invalid entries are quarantined as `.corrupt`. Because the rating `id` is reused as `Idempotency-Key`, a crash between database insert and spool-file removal cannot create duplicate ratings.
+
 ## 1.3.13
 
 ### Fixed
