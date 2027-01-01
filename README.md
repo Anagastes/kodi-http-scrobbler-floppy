@@ -7,7 +7,7 @@ Kodi 21 service addon for Floppy.
 
 It sends playback starts, pauses, resumes, stops, finished plays and seeks to Floppy. Periodic interval progress is optional and disabled by default. It can also ask for a 0–10 rating after playback and send that rating to Floppy.
 
-A separate **Rate on Floppy** context-menu entry for movies and episodes queues a manually selected 0–10 rating for background delivery to Floppy through the same persistent queue as playback events. It reads the selected Kodi list item and, for episodes, the linked TV-show IDs from the Kodi library; it does not poll for rating changes.
+A separate **Rate on Floppy** context-menu entry for movies and episodes hands a manually selected 0–10 rating off to the service via an atomic spool file (`profile/rating_spool`); the service imports it into the same persistent queue as playback events for background delivery to Floppy. It reads the selected Kodi list item and, for episodes, the linked TV-show IDs from the Kodi library; it does not poll for rating changes.
 
 ## Installation
 
@@ -66,7 +66,7 @@ If a movie has no TMDB ID, the add-on tries to resolve one through Floppy's movi
 
 ## Error handling
 
-Playback requests are stored in the add-on profile's `queue.db`. Unfinished requests are retried at startup by default. Failed requests can optionally be retried as well. The skip-after-stop/end option prevents older queued events from being sent after a final stop or end event. Context-menu ratings use the same persistent queue and are sent in the background by the service; a notification confirms queuing, so the context-menu script returns immediately even when provider resolution requires slow TVDB lookups. TV metadata searches use a minimum timeout of 45 seconds because TVDB provider lookups can be slow; playback, progress, and rating requests retain the 10-second timeout. Provider-preference lookups use a 5-second timeout and fail silently (the request proceeds without `coordinate_source`).
+Playback requests are stored in the add-on profile's `queue.db`. Unfinished requests are retried at startup by default. Failed requests can optionally be retried as well. The skip-after-stop/end option prevents older queued events from being sent after a final stop or end event. Context-menu ratings are handed off via atomic spool files and imported into the same persistent queue by the service, which sends them in the background; a notification confirms queuing. The context-menu script never writes to `queue.db` itself and returns immediately even when provider resolution requires slow TVDB lookups. TV metadata searches use a minimum timeout of 45 seconds because TVDB provider lookups can be slow; playback, progress, and rating requests retain the 10-second timeout. Provider-preference lookups use a 5-second timeout and fail silently (the request proceeds without `coordinate_source`).
 
 If Floppy returns HTTP 409 `ambiguous_episode`, the ID chain could not be uniquely resolved. Check that the series has consistent TMDB and TVDB IDs in both Kodi and Floppy.
 

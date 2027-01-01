@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import datetime
 import json
 import queue
@@ -188,6 +189,7 @@ class QueueHandler(ThreadLoop):
         super().__init__()
         self.database = Database(database_filepath)
         self.database.init_db()
+        self.spool_dir = database_filepath.parent / "rating_spool"
         self.input_queue: queue.Queue[dict] = queue.Queue()
         self.request_queue: queue.Queue[QueueItem] = queue.Queue()
         self.response_queue: queue.Queue[QueueItem] = queue.Queue()
@@ -196,6 +198,8 @@ class QueueHandler(ThreadLoop):
     def loop(self) -> bool:
         processed = False
         if self.process_input_queue():
+            processed = True
+        if self.process_spool_queue():
             processed = True
         if self.process_request_queue_batch():
             processed = True
@@ -228,6 +232,40 @@ class QueueHandler(ThreadLoop):
             except queue.Empty:
                 break
         self.database.add_events_batch(operations)
+        return True
+
+    def process_spool_queue(self) -> bool:
+        if not self.spool_dir.is_dir():
+            return False
+        operations = []
+        spool_files = []
+        for spool_file in sorted(self.spool_dir.glob("*.json")):
+            try:
+                operation = json.loads(spool_file.read_text(encoding="utf-8"))
+                if not isinstance(operation, dict):
+                    raise TypeError("spool entry is not a JSON object")
+            except (OSError, ValueError, TypeError) as exception:
+                log_message(
+                    f"Could not read queued rating {spool_file.name}: {exception}",
+                    level=xbmc.LOGERROR,
+                )
+                with contextlib.suppress(OSError):
+                    spool_file.rename(spool_file.with_suffix(".corrupt"))
+                continue
+            operations.append(operation)
+            spool_files.append(spool_file)
+        if not operations:
+            return False
+        try:
+            self.database.add_events_batch(operations)
+        except sqlite3.Error as exception:
+            log_message(
+                f"Could not import queued ratings: {exception}", level=xbmc.LOGERROR
+            )
+            return False
+        for spool_file in spool_files:
+            with contextlib.suppress(OSError):
+                spool_file.unlink()
         return True
 
     def process_request_queue_batch(self, batch_size: int = 10) -> int:

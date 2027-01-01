@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import sys
 import uuid
@@ -18,7 +19,6 @@ from resources.lib.floppy_client import (
     normalize_ids,
     resolve_coordinate_source,
 )
-from resources.lib.queue_processor import Database
 from resources.lib.utils import jsonrpc_request, log_message
 
 
@@ -103,13 +103,11 @@ def media_from_listitem() -> dict | None:
 
 def queue_rating(operation: dict, addon) -> None:
     profile_dir = Path(xbmcvfs.translatePath(addon.getAddonInfo("profile")))
-    profile_dir.mkdir(parents=True, exist_ok=True)
-    database = Database(profile_dir.joinpath("queue.db"))
-    try:
-        database.init_db()
-        database.add_event(operation)
-    finally:
-        database.close()
+    spool_dir = profile_dir / "rating_spool"
+    spool_dir.mkdir(parents=True, exist_ok=True)
+    temporary = spool_dir / f".{operation['id']}.tmp"
+    temporary.write_text(json.dumps(operation), encoding="utf-8")
+    temporary.replace(spool_dir / f"{operation['id']}.json")
 
 
 def main() -> None:
