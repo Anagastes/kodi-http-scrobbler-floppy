@@ -229,5 +229,54 @@ class PlayerMonitorRatingTests(unittest.TestCase):
         self.assertEqual(rating["kind"], "movie_rating")
 
 
+    def test_rating_prompt_ignores_scrobbling_mediatype_toggle(self):
+        module = load_player_monitor()
+        monitor, add_event, dialog = self.make_rating_monitor(
+            module,
+            {"type": "movie", "label": "Movie", "uniqueid": {"tmdb": "603"}},
+            event_enabled="stop",
+        )
+        monitor.settings = SimpleNamespace(
+            getBool=lambda key: {
+                "event.stop": True,
+                "mediatype.movie": False,
+                "rating.event.stop": True,
+                "rating.mediatype.movie": True,
+            }.get(key, False),
+            getInt=lambda _key: 0,
+        )
+
+        with patch.object(module.xbmcgui, "Dialog", return_value=dialog):
+            monitor.send_request(module.EventType.STOP)
+
+        dialog.select.assert_called_once()
+        self.assertEqual(add_event.call_count, 1)
+        operation = add_event.call_args.args[0]
+        self.assertEqual(operation["kind"], "movie_rating")
+        self.assertEqual(operation["score"], 8)
+
+    def test_rating_prompt_works_with_all_scrobbling_toggles_disabled(self):
+        module = load_player_monitor()
+        monitor, add_event, dialog = self.make_rating_monitor(
+            module,
+            {"type": "movie", "label": "Movie", "uniqueid": {"tmdb": "603"}},
+            event_enabled="stop",
+        )
+        monitor.settings = SimpleNamespace(
+            getBool=lambda key: {
+                "rating.event.stop": True,
+                "rating.mediatype.movie": True,
+            }.get(key, False),
+            getInt=lambda _key: 0,
+        )
+
+        with patch.object(module.xbmcgui, "Dialog", return_value=dialog):
+            monitor.send_request(module.EventType.STOP)
+
+        dialog.select.assert_called_once()
+        self.assertEqual(add_event.call_count, 1)
+        self.assertEqual(add_event.call_args.args[0]["kind"], "movie_rating")
+
+
 if __name__ == "__main__":
     unittest.main()

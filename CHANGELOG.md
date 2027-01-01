@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.12
+
+### Fixed
+
+- The post-playback rating prompt is no longer suppressed by the `mediatype.*` scrobbling toggles: ratings now depend only on the `rating.*` settings (`rating.event.*`, `rating.mediatype.*`, `rating.min_percentage`).
+- Removed the divergent coordinate-source and provider-hint logic in `contextmenu.py`: both entry points now use the shared `resolve_coordinate_source()` and `episode_provider_hints()` helpers from `floppy_client.py`. Previously the context menu forced `coordinate_source="tvdb"` when both TMDB and TVDB series IDs were present, while playback left the source undecided, leading to inconsistent rating targets and fallback order.
+- Context-menu ratings no longer block the context-menu script for minutes during multi-source TVDB searches: ratings are queued into the shared `queue.db` and delivered in the background by the service through the existing request/fallback chain. A notification (string 32045) confirms queuing.
+
 ## 1.3.11
 
 ### Stability & Thread Safety

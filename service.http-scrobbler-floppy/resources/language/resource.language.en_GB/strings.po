@@ -177,3 +177,7 @@ msgstr ""
 msgctxt "#32044"
 msgid "Debug: Log payloads"
 msgstr ""
+
+msgctxt "#32045"
+msgid "Rating queued - sending to Floppy in the background"
+msgstr ""

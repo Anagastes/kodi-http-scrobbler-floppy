@@ -386,5 +386,48 @@ class RequestTimeoutTests(unittest.TestCase):
         self.assertEqual(session.request.call_count, 3)
 
 
+class CoordinateSourceHelperTests(unittest.TestCase):
+    def test_both_series_providers_leave_source_undecided(self):
+        self.assertIsNone(
+            floppy_client.resolve_coordinate_source(
+                {"tmdb": "1396", "tvdb": "81189"}, {"tvdb": "303821"}
+            )
+        )
+
+    def test_episode_tvdb_preferred_with_tvdb_series(self):
+        self.assertEqual(
+            floppy_client.resolve_coordinate_source({"tvdb": "81189"}, {"tvdb": "303821"}),
+            "tvdb",
+        )
+
+    def test_tmdb_series_used_without_tvdb_series(self):
+        self.assertEqual(
+            floppy_client.resolve_coordinate_source({"tmdb": "1396"}, {}), "tmdb"
+        )
+        self.assertEqual(
+            floppy_client.resolve_coordinate_source(
+                {"tmdb": "1396"}, {"tvdb": "303821"}
+            ),
+            "tmdb",
+        )
+
+    def test_tvdb_series_fallback_without_tmdb(self):
+        self.assertEqual(
+            floppy_client.resolve_coordinate_source({"tvdb": "81189"}, {}), "tvdb"
+        )
+
+    def test_no_series_ids_means_no_coordinate_source(self):
+        self.assertIsNone(
+            floppy_client.resolve_coordinate_source({}, {"tvdb": "303821"})
+        )
+
+    def test_provider_hints_follow_normalized_episode_ids(self):
+        self.assertEqual(
+            floppy_client.episode_provider_hints({"tmdb": "1", "imdb": "tt1"}),
+            ["tmdb", "imdb"],
+        )
+        self.assertEqual(floppy_client.episode_provider_hints({}), [])
+
+
 if __name__ == "__main__":
     unittest.main()
