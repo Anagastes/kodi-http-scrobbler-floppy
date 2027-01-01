@@ -181,3 +181,7 @@ msgstr "Debug: Payloads loggen"
 msgctxt "#32045"
 msgid "Rating queued - sending to Floppy in the background"
 msgstr "Bewertung vorgemerkt - Versand an Floppy im Hintergrund"
+
+msgctxt "#32046"
+msgid "Warning: Floppy URL uses unencrypted http:// - API token will be transmitted in plaintext!"
+msgstr "Warnung: Floppy-URL verwendet unverschlüsseltes http:// - API-Token wird im Klartext übertragen!"

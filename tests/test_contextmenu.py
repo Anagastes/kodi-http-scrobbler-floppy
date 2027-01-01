@@ -104,7 +104,7 @@ class ContextMenuRatingTests(unittest.TestCase):
         self.assertIs(result, response)
         # Both series providers present -> no forced coordinate source, the
         # shared resolver picks the first series provider like playback does.
-        self.assertIsNone(media["coordinate_source"])
+        self.assertIsNone(media.get("coordinate_source"))
         self.assertEqual(
             rpc.call_args_list,
             [
@@ -220,7 +220,7 @@ class ContextMenuRatingTests(unittest.TestCase):
             media = self.module.media_from_listitem()
 
         self.assertEqual(media["series_ids"], {})
-        self.assertIsNone(media["coordinate_source"])
+        self.assertIsNone(media.get("coordinate_source"))
         rpc.assert_called_once_with(
             "VideoLibrary.GetEpisodeDetails",
             {"episodeid": 7, "properties": ["tvshowid"]},

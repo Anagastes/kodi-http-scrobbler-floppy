@@ -15,6 +15,7 @@ except ImportError:
     from floppy_fallback import is_retryable_response, run_with_fallback
 
 TV_SEARCH_TIMEOUT = 45
+RATING_DEADLINE_SECONDS = 50
 
 
 class FloppyApiError(Exception):
@@ -606,6 +607,7 @@ class FloppyClient:
         except (ValueError, TypeError):
             raise FloppyApiError("Invalid season or episode number format")
 
+        deadline = time.monotonic() + RATING_DEADLINE_SECONDS
         series_ids = {
             str(key).lower(): value
             for key, value in (media.get("series_ids") or {}).items()
@@ -614,6 +616,8 @@ class FloppyClient:
         last_response = None
         last_error = None
         for source in self._episode_source_order(media):
+            if time.monotonic() >= deadline:
+                break
             if source in attempted or source not in ("tmdb", "tvdb", "manual"):
                 continue
             attempted.add(source)
@@ -654,6 +658,11 @@ class FloppyClient:
             return response
         if last_response is not None:
             return last_response
+        if time.monotonic() >= deadline:
+            raise FloppyApiError(
+                f"Rating resolution timed out after {RATING_DEADLINE_SECONDS}s "
+                f"for {media.get('series_title')}"
+            )
         if last_error is not None:
             raise last_error
         raise FloppyApiError(

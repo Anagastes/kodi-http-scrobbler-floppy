@@ -17,7 +17,6 @@ from resources.lib.floppy_client import (
     build_scrobble_payload,
 )
 from resources.lib.queue_processor import QueueProcessor
-from resources.lib.thread_utils import IntervalTimer
 from resources.lib.utils import (
     get_active_player_id,
     jsonrpc_request,
@@ -35,15 +34,18 @@ class PlayerMonitor(xbmc.Player):
         profile_dir = Path(xbmcvfs.translatePath(self.addon.getAddonInfo("profile")))
         profile_dir.mkdir(parents=True, exist_ok=True)
         self.settings = None
-        self.interval_timer: IntervalTimer | None = None
         self.queue_processor = QueueProcessor(profile_dir.joinpath("queue.db"))
         self.total_time = None
         self.current_time = None
         self.session_id = None
         self.video_info = {}
         self.configuration_notice_shown = False
+        self._insecure_url_notice_shown = False
         self._seek_started_at: float | None = None
         self._seek_target: float | None = None
+        self._interval_active = False
+        self._last_interval_at = 0.0
+        self._interval_seconds = 60
         self.load_settings()
         self.queue_processor.start()
 
@@ -63,8 +65,8 @@ class PlayerMonitor(xbmc.Player):
             self.settings.getBool("errorhandling.mark_events_as_skipped_on_stop")
         )
         self.configuration_notice_shown = False
-        if self.interval_timer:
-            self.start_interval_timer()
+        self._interval_seconds = max(1, self.settings.getInt("interval"))
+        self._check_insecure_url_warning()
 
     def generate_session_id(self) -> None:
         self.session_id = str(uuid.uuid4())
@@ -83,6 +85,22 @@ class PlayerMonitor(xbmc.Player):
             self.configuration_notice_shown = True
             return True
         return False
+
+    def _check_insecure_url_warning(self) -> None:
+        if self._insecure_url_notice_shown:
+            return
+        base_url = self.queue_processor.http_worker.client.base_url
+        api_key = self.queue_processor.http_worker.client.api_key
+        if not base_url or not api_key:
+            return
+        if not base_url.startswith("http://"):
+            return
+        log_message(
+            "Floppy URL uses unencrypted http:// - API token will be transmitted in plaintext",
+            level=xbmc.LOGWARNING,
+        )
+        show_message(self.addon.getLocalizedString(32046))
+        self._insecure_url_notice_shown = True
 
     def current_media(self) -> dict | None:
         return build_media(self.video_info, self.total_time, self.current_time)
@@ -236,15 +254,22 @@ class PlayerMonitor(xbmc.Player):
         return video_info
 
     def start_interval_timer(self) -> None:
-        self.stop_interval_timer()
-        interval = max(1, self.settings.getInt("interval"))
-        self.interval_timer = IntervalTimer(interval, self.onInterval)
-        self.interval_timer.start()
+        self._interval_active = True
+        self._last_interval_at = monotonic()
 
     def stop_interval_timer(self) -> None:
-        if self.interval_timer:
-            self.interval_timer.stop()
-            self.interval_timer = None
+        self._interval_active = False
+
+    def check_interval(self) -> None:
+        if not self._interval_active:
+            return
+        if not self.video_info or not self.isPlaying():
+            return
+        now = monotonic()
+        if now - self._last_interval_at < self._interval_seconds:
+            return
+        self._last_interval_at = now
+        self.onInterval()
 
     def reset_time(self) -> None:
         self.total_time = None

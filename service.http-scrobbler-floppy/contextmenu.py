@@ -87,17 +87,20 @@ def media_from_listitem() -> dict | None:
         ids = unique_ids(tag)
         series_ids = series_ids_from_tag(tag)
         episode_ids = normalize_ids(ids, "episode")
-        return {
+        media = {
             "media_type": "episode",
             "ids": ids,
             "series_ids": series_ids,
-            "coordinate_source": resolve_coordinate_source(series_ids, episode_ids),
             "provider_hints": episode_provider_hints(episode_ids),
             "title": title,
             "series_title": tag.getTVShowTitle(),
             "season_number": season if season >= 0 else None,
             "episode_number": episode if episode >= 0 else None,
         }
+        coordinate_source = resolve_coordinate_source(series_ids, episode_ids)
+        if coordinate_source:
+            media["coordinate_source"] = coordinate_source
+        return media
     return None
 
 
