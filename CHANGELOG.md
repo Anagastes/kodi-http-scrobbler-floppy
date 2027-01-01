@@ -1,17 +1,46 @@
 # Changelog
 
-## 1.3.11
+## 1.3.10
 
-### Changed
+### Stability & Thread Safety
 
-- CI workflow is now restart-friendly: failed releases can be retried without manually deleting the git tag.
-- Split the single `build` job into independent `test`, `package`, and `release` jobs so only failed jobs need to be re-run.
-- Added `workflow_dispatch` trigger with a `version` input, allowing manual re-triggering of a release for an existing tag.
-- Added Ruff linting to the CI test job.
+- Protect `FloppyClient` settings properties (`base_url`, `api_key`, `debug`) with locks for race-free live settings updates.
+- Claim queue events atomically with `UPDATE ... RETURNING`.
+- Catch JSON-RPC errors (e.g., malformed responses during Kodi boot) and log them instead of crashing the service.
+- Handle a missing `sys.listitem` safely in the context menu.
+- Set SQLite `busy_timeout=5000` to avoid startup failures on network shares (SMB/NFS).
+- Join interval timers on stop and run worker threads as daemons, preventing duplicate interval events after timer restarts and unblocking Kodi shutdown.
 
-### Fixed
+### Tracking Accuracy
 
-- Removed an unused `# noqa: B023` directive in `tests/test_floppy_fallback.py` flagged by Ruff.
+- Resolve the active player via `Player.GetActivePlayers` instead of a hardcoded player ID.
+- Refresh playback position in `onPlayBackStopped` and `onPlayBackEnded` so final scrobbles send actual progress.
+- Correct the internal fallback key to `_fallback_series_ids`, keeping series and episode IDs separate.
+
+### Queue & Performance
+
+- Prune failed and skipped events older than 7 days from `queue.db` on startup.
+- Cache provider-preference lookups for 1 hour, including failed lookups that previously stalled every episode event.
+- Use blocking queue gets in worker threads to reduce idle CPU wakeups.
+- Bound queue claim-ahead by request-queue capacity so skip-on-stop works and memory stays bounded.
+- Guarantee input queue draining terminates so database writes and request processing are not starved by continuous producers.
+- Use the 10-second timeout for playback, progress, and rating requests; reserve 45 seconds for TV metadata searches only.
+
+### Ratings
+
+- Allow the rating prompt independently of the scrobble event toggles and without provider IDs via the title-search fallback.
+- Queue the stop/end scrobble before showing the blocking rating dialog.
+
+### Defaults & Code Quality
+
+- Default `retry_unfinished_on_startup` to `True`, matching the README.
+- Rename shadowing built-ins (`QueueItem.id` → `event_id`, `Timer` → `IntervalTimer`), replace `try-except-pass` with proper logging, and fix test loop variable binding.
+
+### CI & Releases
+
+- Restart-friendly CI with independent `test`, `package`, and `release` jobs plus a `workflow_dispatch` trigger.
+- Run tests and Ruff on every pull request commit before merge instead of only after merge against the base branch.
+- Limit `contents: write` to the package and release jobs and pin the Ruff version in CI.
 
 ## 1.3.9
 
