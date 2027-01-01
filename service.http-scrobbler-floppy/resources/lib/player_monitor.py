@@ -185,7 +185,11 @@ class PlayerMonitor(xbmc.Player):
     def fetch_video_info(self) -> dict | None:
         player_id = get_active_player_id()
         if player_id is None:
-            return None
+            player_id = 1
+            log_message(
+                "No active player via JSON-RPC, falling back to playerid 1",
+                level=xbmc.LOGDEBUG,
+            )
         try:
             video_info = (
                 jsonrpc_request(

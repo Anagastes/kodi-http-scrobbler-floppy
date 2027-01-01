@@ -278,5 +278,52 @@ class PlayerMonitorRatingTests(unittest.TestCase):
         self.assertEqual(add_event.call_args.args[0]["kind"], "movie_rating")
 
 
+class FetchVideoInfoTests(unittest.TestCase):
+    def test_falls_back_to_player_1_when_active_player_lookup_fails(self):
+        module = load_player_monitor()
+        monitor = module.PlayerMonitor.__new__(module.PlayerMonitor)
+
+        with (
+            patch.object(module, "get_active_player_id", return_value=None),
+            patch.object(
+                module,
+                "jsonrpc_request",
+                return_value={"item": {"type": "movie", "label": "Movie"}},
+            ) as rpc,
+        ):
+            result = monitor.fetch_video_info()
+
+        self.assertEqual(result, {"type": "movie", "label": "Movie"})
+        rpc.assert_called_once()
+        self.assertEqual(rpc.call_args.args[0], "Player.GetItem")
+        self.assertEqual(rpc.call_args.args[1]["playerid"], 1)
+
+    def test_uses_dynamic_player_id_when_available(self):
+        module = load_player_monitor()
+        monitor = module.PlayerMonitor.__new__(module.PlayerMonitor)
+
+        with (
+            patch.object(module, "get_active_player_id", return_value=2),
+            patch.object(
+                module,
+                "jsonrpc_request",
+                return_value={"item": {"type": "movie", "label": "Movie"}},
+            ) as rpc,
+        ):
+            monitor.fetch_video_info()
+
+        self.assertEqual(rpc.call_args.args[1]["playerid"], 2)
+
+    def test_returns_none_when_item_request_fails(self):
+        module = load_player_monitor()
+        monitor = module.PlayerMonitor.__new__(module.PlayerMonitor)
+
+        with (
+            patch.object(module, "get_active_player_id", return_value=1),
+            patch.object(module, "jsonrpc_request", return_value=None),
+        ):
+            self.assertIsNone(monitor.fetch_video_info())
+
+
 if __name__ == "__main__":
     unittest.main()

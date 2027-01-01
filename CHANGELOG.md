@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.15
+
+### Fixed
+
+- Post-playback rating popup and playback tracking could silently stop working after the 1.3.10 "dynamic player ID" change: when the JSON-RPC `Player.GetActivePlayers` lookup yielded no player (and JSON-RPC errors were swallowed by the crash fix), `fetch_video_info()` returned `None`, leaving `video_info` empty – so stop/end callbacks returned early with no rating popup and no scrobbles. `fetch_video_info()` now falls back to `playerid 1` (the reliable 1.3.9 behavior) when no active player is reported, and logs the fallback at debug level. Adds tests for the fallback, the dynamic player ID, and failed item requests.
+
 ## 1.3.14
 
 ### Fixed
