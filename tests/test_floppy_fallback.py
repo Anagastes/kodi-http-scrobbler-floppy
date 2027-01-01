@@ -70,7 +70,7 @@ class FallbackTests(unittest.TestCase):
         for resp in (FakeResponse(200), FakeResponse(401), FakeResponse(409, "other")):
             sent = []
 
-            def send(p, r=resp, s=sent):  # noqa: B023
+            def send(p, r=resp, s=sent):
                 s.append(p)
                 return r
 
