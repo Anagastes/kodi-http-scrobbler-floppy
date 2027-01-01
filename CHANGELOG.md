@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.3.11
+
+### Changed
+
+- CI workflow is now restart-friendly: failed releases can be retried without manually deleting the git tag.
+- Split the single `build` job into independent `test`, `package`, and `release` jobs so only failed jobs need to be re-run.
+- Added `workflow_dispatch` trigger with a `version` input, allowing manual re-triggering of a release for an existing tag.
+- Added Ruff linting to the CI test job.
+
+### Fixed
+
+- Removed an unused `# noqa: B023` directive in `tests/test_floppy_fallback.py` flagged by Ruff.
+
 ## 1.3.9
 
 ### Added

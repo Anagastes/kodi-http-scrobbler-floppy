@@ -8,20 +8,26 @@ on:
   pull_request:
     types: [closed]
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Addon version to release (must match addon.xml)"
+        required: true
+        type: string
 
 permissions:
   contents: write
 
 jobs:
-  build:
-    name: Test, package and release addon
-    if: ${{ github.event_name == 'push' || github.event.pull_request.merged == true }}
+  test:
+    name: Run tests
+    if: ${{ github.event_name == 'push' || github.event.pull_request.merged == true || github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-latest
     steps:
       - name: Check out code
         uses: actions/checkout@v7
         with:
-          ref: ${{ github.event_name == 'pull_request' && github.base_ref || github.ref_name }}
+          ref: ${{ github.event_name == 'pull_request' && github.base_ref || github.ref }}
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -34,11 +40,33 @@ jobs:
       - name: Run tests
         run: python -m unittest discover -s tests -v
 
+      - name: Run ruff checks
+        run: |
+          python -m pip install ruff
+          ruff check .
+
+  package:
+    name: Package addon
+    needs: test
+    if: ${{ github.event_name == 'push' || github.event.pull_request.merged == true || github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'pull_request' && github.base_ref || github.ref }}
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
       - name: Package addon
         env:
           IS_TAG: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') }}
           TAG_NAME: ${{ github.ref_name }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          DISPATCH_VERSION: ${{ github.event.inputs.version }}
         run: |
           python - <<'PY'
           import os
@@ -56,11 +84,20 @@ jobs:
           if not addon_version:
               raise SystemExit("Missing version attribute in addon.xml")
 
-          if os.environ.get("IS_TAG") == "true":
+          is_tag = os.environ.get("IS_TAG") == "true"
+          dispatch_version = os.environ.get("DISPATCH_VERSION", "")
+
+          if is_tag:
               clean_tag = os.environ.get("TAG_NAME", "").lstrip("v")
               if clean_tag != addon_version:
                   raise SystemExit(
                       f"Tag ({clean_tag}) does not match addon.xml version ({addon_version})"
+                  )
+              zip_name = f"{addon_id}-{addon_version}.zip"
+          elif dispatch_version:
+              if dispatch_version.lstrip("v") != addon_version:
+                  raise SystemExit(
+                      f"Dispatch version ({dispatch_version}) does not match addon.xml version ({addon_version})"
                   )
               zip_name = f"{addon_id}-{addon_version}.zip"
           else:
@@ -85,14 +122,32 @@ jobs:
       - name: Upload addon artifact
         uses: actions/upload-artifact@v4
         with:
-          name: kodi-addon-${{ github.event_name == 'push' && github.ref_name || format('pr-{0}', github.event.pull_request.number) }}
+          name: kodi-addon-${{ github.event_name == 'push' && github.ref_name || github.event_name == 'workflow_dispatch' && github.event.inputs.version || format('pr-{0}', github.event.pull_request.number) }}
           path: dist/*.zip
           if-no-files-found: error
           retention-days: 30
 
+  release:
+    name: Create GitHub Release
+    needs: package
+    if: ${{ (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')) || github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.ref }}
+
+      - name: Download addon artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: kodi-addon-${{ github.event_name == 'push' && github.ref_name || github.event.inputs.version }}
+          path: dist
+
       - name: Create GitHub Release
-        if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') }}
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ github.event_name == 'push' && github.ref_name || github.event.inputs.version }}
           files: dist/*.zip
           generate_release_notes: true
+          fail_on_unmatched_files: true
