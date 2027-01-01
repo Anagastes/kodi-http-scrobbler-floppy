@@ -3,11 +3,11 @@ name: Build and release addon
 on:
   push:
     tags:
-      - "v[0-9]*.[0-9]*.[0-9]*"
-      - "[0-9]*.[0-9]*.[0-9]*"
+    - "v[0-9]*.[0-9]*.[0-9]*"
+    - "[0-9]*.[0-9]*.[0-9]*"
   pull_request:
-    types: [opened, synchronize, reopened, closed]
-    branches: [main]
+    types: [ opened, synchronize, reopened, closed ]
+    branches: [ main ]
   workflow_dispatch:
     inputs:
       version:
@@ -23,134 +23,160 @@ jobs:
     name: Run tests
     runs-on: ubuntu-latest
     steps:
-      - name: Check out code
-        uses: actions/checkout@v7
-        with:
-          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.ref }}
+    - name: Check out code
+      uses: actions/checkout@v7
+      with:
+        ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.ref }}
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
+    - name: Set up Python
+      uses: actions/setup-python@v6
+      with:
+        python-version: "3.12"
 
-      - name: Install test dependencies
-        run: python -m pip install "requests==2.31.0"
+    - name: Install test dependencies
+      run: python -m pip install "requests==2.31.0"
 
-      - name: Run tests
-        run: python -m unittest discover -s tests -v
+    - name: Run tests
+      run: python -m unittest discover -s tests -v
 
-      - name: Run ruff checks
-        run: |
-          python -m pip install ruff==0.17.8
-          ruff check .
+    - name: Run ruff checks
+      run: |
+        python -m pip install ruff==0.17.8
+        ruff check .
 
-  package:
-    name: Package addon
+  validate:
+    name: Validate addon structure
     needs: test
-    if: ${{ github.event_name == 'push' || github.event.pull_request.merged == true || github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
     steps:
-      - name: Check out code
-        uses: actions/checkout@v7
-        with:
-          ref: ${{ github.event_name == 'pull_request' && github.base_ref || github.ref }}
+    - name: Check out code
+      uses: actions/checkout@v7
+      with:
+        ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.ref }}
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
+    - name: Set up Python
+      uses: actions/setup-python@v6
+      with:
+        python-version: "3.12"
 
-      - name: Package addon
-        env:
-          IS_TAG: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') }}
-          TAG_NAME: ${{ github.ref_name }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          DISPATCH_VERSION: ${{ github.event.inputs.version }}
-        run: |
-          python - <<'PY'
-          import os
-          import xml.etree.ElementTree as ET
-          from pathlib import Path
-          from zipfile import ZIP_DEFLATED, ZipFile
+    - name: Validate addon structure
+      env:
+        IS_TAG: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') }}
+        TAG_NAME: ${{ github.ref_name }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+        DISPATCH_VERSION: ${{ github.event.inputs.version }}
+      run: |
+        python - <<'PY'
+        import os
+        import xml.etree.ElementTree as ET
+        from pathlib import Path
 
-          root = Path("service.http-scrobbler-floppy")
-          if not root.is_dir():
-              raise SystemExit("Addon directory not found")
+        root = Path("service.http-scrobbler-floppy")
+        if not root.is_dir():
+            raise SystemExit("Addon directory not found")
 
-          addon_xml = ET.parse(root / "addon.xml").getroot()
-          addon_id = addon_xml.attrib.get("id", root.name)
-          addon_version = addon_xml.attrib.get("version")
-          if not addon_version:
-              raise SystemExit("Missing version attribute in addon.xml")
+        addon_xml = ET.parse(root / "addon.xml").getroot()
+        addon_id = addon_xml.attrib.get("id", root.name)
+        addon_version = addon_xml.attrib.get("version")
+        if not addon_version:
+            raise SystemExit("Missing version attribute in addon.xml")
 
-          is_tag = os.environ.get("IS_TAG") == "true"
-          dispatch_version = os.environ.get("DISPATCH_VERSION", "")
+        is_tag = os.environ.get("IS_TAG") == "true"
+        dispatch_version = os.environ.get("DISPATCH_VERSION", "")
 
-          if is_tag:
-              clean_tag = os.environ.get("TAG_NAME", "").lstrip("v")
-              if clean_tag != addon_version:
-                  raise SystemExit(
-                      f"Tag ({clean_tag}) does not match addon.xml version ({addon_version})"
-                  )
-              zip_name = f"{addon_id}-{addon_version}.zip"
-          elif dispatch_version:
-              if dispatch_version.lstrip("v") != addon_version:
-                  raise SystemExit(
-                      f"Dispatch version ({dispatch_version}) does not match addon.xml version ({addon_version})"
-                  )
-              zip_name = f"{addon_id}-{addon_version}.zip"
-          else:
-              pr_num = os.environ.get("PR_NUMBER", "dev")
-              zip_name = f"{addon_id}-{addon_version}-pr-{pr_num}.zip"
+        if is_tag:
+            clean_tag = os.environ.get("TAG_NAME", "").lstrip("v")
+            if clean_tag != addon_version:
+                raise SystemExit(
+                    f"Tag ({clean_tag}) does not match addon.xml version ({addon_version})"
+                )
+        elif dispatch_version:
+            if dispatch_version.lstrip("v") != addon_version:
+                raise SystemExit(
+                    f"Dispatch version ({dispatch_version}) does not match addon.xml version ({addon_version})"
+                )
 
-          output = Path("dist") / zip_name
-          output.parent.mkdir(parents=True, exist_ok=True)
-          files = [
-              path
-              for path in root.rglob("*")
-              if path.is_file()
-              and "__pycache__" not in path.parts
-              and path.suffix not in {".pyc", ".pyo"}
-          ]
-          with ZipFile(output, "w", ZIP_DEFLATED) as archive:
-              for path in sorted(files):
-                  archive.write(path, path.as_posix())
-          print(f"Created Kodi package: {output}")
-          PY
+        files = [
+            path
+            for path in root.rglob("*")
+            if path.is_file()
+            and "__pycache__" not in path.parts
+            and path.suffix not in {".pyc", ".pyo"}
+        ]
+        if not files:
+            raise SystemExit("No files found to package.")
 
-      - name: Upload addon artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: kodi-addon-${{ github.event_name == 'push' && github.ref_name || github.event_name == 'workflow_dispatch' && github.event.inputs.version || format('pr-{0}', github.event.pull_request.number) }}
-          path: dist/*.zip
-          if-no-files-found: error
-          retention-days: 30
+        print(f"Validation successful: {len(files)} files found for version {addon_version}.")
+        PY
 
   release:
-    name: Create GitHub Release
-    needs: package
+    name: Build and release
+    needs: validate
     if: ${{ (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')) || github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - name: Check out code
-        uses: actions/checkout@v7
-        with:
-          ref: ${{ github.ref }}
+    - name: Check out code
+      uses: actions/checkout@v7
+      with:
+        ref: ${{ github.ref }}
 
-      - name: Download addon artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: kodi-addon-${{ github.event_name == 'push' && github.ref_name || github.event.inputs.version }}
-          path: dist
+    - name: Set up Python
+      uses: actions/setup-python@v6
+      with:
+        python-version: "3.12"
 
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ github.event_name == 'push' && github.ref_name || github.event.inputs.version }}
-          files: dist/*.zip
-          generate_release_notes: true
-          fail_on_unmatched_files: true
+    - name: Build addon zip
+      env:
+        IS_TAG: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') }}
+        TAG_NAME: ${{ github.ref_name }}
+        DISPATCH_VERSION: ${{ github.event.inputs.version }}
+      run: |
+        python - <<'PY'
+        import os
+        import xml.etree.ElementTree as ET
+        from pathlib import Path
+        from zipfile import ZIP_DEFLATED, ZipFile
+
+        root = Path("service.http-scrobbler-floppy")
+        if not root.is_dir():
+            raise SystemExit("Addon directory not found")
+
+        addon_xml = ET.parse(root / "addon.xml").getroot()
+        addon_id = addon_xml.attrib.get("id", root.name)
+        addon_version = addon_xml.attrib.get("version")
+
+        is_tag = os.environ.get("IS_TAG") == "true"
+        dispatch_version = os.environ.get("DISPATCH_VERSION", "")
+
+        if is_tag:
+            clean_tag = os.environ.get("TAG_NAME", "").lstrip("v")
+            zip_name = f"{addon_id}-{clean_tag}.zip"
+        elif dispatch_version:
+            zip_name = f"{addon_id}-{dispatch_version.lstrip('v')}.zip"
+        else:
+            raise SystemExit("Invalid build trigger")
+
+        output = Path("dist") / zip_name
+        output.parent.mkdir(parents=True, exist_ok=True)
+        files = [
+            path
+            for path in root.rglob("*")
+            if path.is_file()
+            and "__pycache__" not in path.parts
+            and path.suffix not in {".pyc", ".pyo"}
+        ]
+        with ZipFile(output, "w", ZIP_DEFLATED) as archive:
+            for path in sorted(files):
+                archive.write(path, path.as_posix())
+        print(f"Created Kodi package: {output}")
+        PY
+
+    - name: Create GitHub Release
+      uses: softprops/action-gh-release@v2
+      with:
+        tag_name: ${{ github.event_name == 'push' && github.ref_name || github.event.inputs.version }}
+        files: dist/*.zip
+        generate_release_notes: true
+        fail_on_unmatched_files: true
