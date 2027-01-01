@@ -325,5 +325,93 @@ class FetchVideoInfoTests(unittest.TestCase):
             self.assertIsNone(monitor.fetch_video_info())
 
 
+class UpdateTimeTests(unittest.TestCase):
+    def make_monitor(self, module):
+        monitor = module.PlayerMonitor.__new__(module.PlayerMonitor)
+        monitor.total_time = 1200
+        monitor.current_time = 100
+        return monitor
+
+    def test_ignores_zero_total_time_and_keeps_previous_values(self):
+        module = load_player_monitor()
+        monitor = self.make_monitor(module)
+        monitor.isPlaying = Mock(return_value=True)
+        monitor.getTotalTime = Mock(return_value=0)
+        monitor.getTime = Mock(return_value=0)
+
+        monitor.update_time()
+
+        self.assertEqual(monitor.total_time, 1200)
+        self.assertEqual(monitor.current_time, 100)
+
+    def test_force_refreshes_when_not_playing(self):
+        module = load_player_monitor()
+        monitor = self.make_monitor(module)
+        monitor.isPlaying = Mock(return_value=False)
+        monitor.getTotalTime = Mock(return_value=1200)
+        monitor.getTime = Mock(return_value=600)
+
+        monitor.update_time(force=True)
+
+        self.assertEqual(monitor.total_time, 1200)
+        self.assertEqual(monitor.current_time, 600)
+
+    def test_skips_refresh_when_not_playing_without_force(self):
+        module = load_player_monitor()
+        monitor = self.make_monitor(module)
+        monitor.isPlaying = Mock(return_value=False)
+        monitor.getTotalTime = Mock()
+
+        monitor.update_time()
+
+        monitor.getTotalTime.assert_not_called()
+        self.assertEqual(monitor.total_time, 1200)
+
+    def test_keeps_values_on_runtime_error(self):
+        module = load_player_monitor()
+        monitor = self.make_monitor(module)
+        monitor.isPlaying = Mock(return_value=True)
+        monitor.getTotalTime = Mock(side_effect=RuntimeError())
+
+        monitor.update_time()
+
+        self.assertEqual(monitor.total_time, 1200)
+        self.assertEqual(monitor.current_time, 100)
+
+
+class RatingSkipTests(unittest.TestCase):
+    def test_logs_skip_reason_when_progress_below_minimum(self):
+        module = load_player_monitor()
+        monitor, add_event = make_monitor(module)
+        monitor.video_info = {
+            "type": "movie",
+            "label": "Movie",
+            "uniqueid": {"tmdb": "603"},
+        }
+        monitor.addon = SimpleNamespace(getLocalizedString=lambda _key: "Rating")
+        monitor.settings = SimpleNamespace(
+            getBool=lambda key: {
+                "event.stop": True,
+                "mediatype.movie": True,
+                "rating.event.stop": True,
+                "rating.mediatype.movie": True,
+            }.get(key, False),
+            getInt=lambda _key: 70,
+        )
+        dialog = SimpleNamespace(select=Mock(return_value=8))
+
+        with (
+            patch.object(module.xbmcgui, "Dialog", return_value=dialog),
+            patch.object(module, "log_message") as log,
+        ):
+            monitor.send_request(module.EventType.STOP)
+
+        dialog.select.assert_not_called()
+        add_event.assert_called_once()
+        self.assertTrue(
+            any("Rating skipped" in str(call.args[0]) for call in log.call_args_list)
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
