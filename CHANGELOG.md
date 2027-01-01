@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.17
+
+### Fixed
+
+- Rating popup was still missing on automatic advance to the next episode: `onAVChange()` returned early when the item lookup yielded `None`, suppressing the `STOP` event. Since `onPlayBackStopped` does not fire in the auto-advance flow, `send_request(STOP)` – and therefore `rating_for_event()` – was never called at all (no popup and no skip log). `onAVChange()` again sends `STOP` on item change or missing item (1.3.9 behavior); duplicate stops are impossible because `video_info` is cleared.
+- `onInterval()` now refreshes playback times even when periodic interval updates are disabled, so stop/end progress values are current; interval events are still only sent when enabled.
+- Tests: AVChange without item / same item / new item, and interval time refresh with events enabled or disabled.
+
 ## 1.3.16
 
 ### Fixed

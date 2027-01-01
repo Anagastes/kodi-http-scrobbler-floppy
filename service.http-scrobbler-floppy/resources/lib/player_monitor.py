@@ -274,8 +274,6 @@ class PlayerMonitor(xbmc.Player):
 
     def onAVChange(self) -> None:
         current_video_info = self.fetch_video_info()
-        if current_video_info is None and self.video_info is not None:
-            return
         if self.video_info and current_video_info != self.video_info:
             self.send_request(EventType.STOP)
             self.stop_interval_timer()
@@ -351,11 +349,11 @@ class PlayerMonitor(xbmc.Player):
         self.send_request(EventType.SEEK)
 
     def onInterval(self) -> None:
-        if not self.settings.getBool("event.interval"):
-            return
         if not self.video_info or not self.isPlaying():
             return
         self.update_time()
+        if not self.settings.getBool("event.interval"):
+            return
         self.send_request(EventType.INTERVAL)
 
     def onAbortRequested(self) -> None:

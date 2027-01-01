@@ -413,5 +413,79 @@ class RatingSkipTests(unittest.TestCase):
         )
 
 
+class AVChangeTests(unittest.TestCase):
+    def make_monitor(self, module, video_info):
+        monitor = module.PlayerMonitor.__new__(module.PlayerMonitor)
+        monitor.video_info = video_info
+        monitor.fetch_video_info = Mock()
+        monitor.send_request = Mock()
+        monitor.stop_interval_timer = Mock()
+        monitor.generate_session_id = Mock()
+        monitor.reset_time = Mock()
+        monitor.update_time = Mock()
+        return monitor
+
+    def test_avchange_without_item_sends_stop_like_1_3_9(self):
+        module = load_player_monitor()
+        monitor = self.make_monitor(module, {"type": "movie", "label": "A"})
+        monitor.fetch_video_info.return_value = None
+
+        monitor.onAVChange()
+
+        monitor.send_request.assert_called_once_with(module.EventType.STOP)
+        self.assertIsNone(monitor.video_info)
+
+    def test_avchange_with_same_item_sends_no_stop(self):
+        module = load_player_monitor()
+        info = {"type": "movie", "label": "A"}
+        monitor = self.make_monitor(module, dict(info))
+        monitor.fetch_video_info.return_value = dict(info)
+
+        monitor.onAVChange()
+
+        monitor.send_request.assert_not_called()
+
+    def test_avchange_with_new_item_sends_stop(self):
+        module = load_player_monitor()
+        monitor = self.make_monitor(module, {"type": "movie", "label": "A"})
+        monitor.fetch_video_info.return_value = {"type": "movie", "label": "B"}
+
+        monitor.onAVChange()
+
+        monitor.send_request.assert_called_once_with(module.EventType.STOP)
+        self.assertEqual(monitor.video_info, {"type": "movie", "label": "B"})
+
+
+class IntervalTests(unittest.TestCase):
+    def make_monitor(self, module, interval_enabled):
+        monitor = module.PlayerMonitor.__new__(module.PlayerMonitor)
+        monitor.video_info = {"type": "movie", "label": "A"}
+        monitor.isPlaying = Mock(return_value=True)
+        monitor.update_time = Mock()
+        monitor.send_request = Mock()
+        monitor.settings = SimpleNamespace(
+            getBool=lambda key: key == "event.interval" and interval_enabled
+        )
+        return monitor
+
+    def test_interval_updates_time_but_sends_no_event_when_disabled(self):
+        module = load_player_monitor()
+        monitor = self.make_monitor(module, interval_enabled=False)
+
+        monitor.onInterval()
+
+        monitor.update_time.assert_called_once_with()
+        monitor.send_request.assert_not_called()
+
+    def test_interval_sends_event_when_enabled(self):
+        module = load_player_monitor()
+        monitor = self.make_monitor(module, interval_enabled=True)
+
+        monitor.onInterval()
+
+        monitor.update_time.assert_called_once_with()
+        monitor.send_request.assert_called_once_with(module.EventType.INTERVAL)
+
+
 if __name__ == "__main__":
     unittest.main()
