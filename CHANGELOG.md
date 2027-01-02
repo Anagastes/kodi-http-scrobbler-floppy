@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.3.13
+
+### Fixed
+
+- **Thread-safety: interval timer no longer calls Kodi API from a background thread:** the `IntervalTimer` thread previously invoked `isPlaying()`, `getTotalTime()`, `getTime()`, and `settings.getBool()` from a non-Kodi thread, violating Kodi's thread-safety requirements and risking crashes. Replaced with a main-thread `check_interval()` loop driven by `service.py`'s `waitForAbort(1)`, so all Kodi API calls happen on Kodi's thread.
+- **Episode rating resolution capped at 50 seconds:** `rate_episode()` could sequentially search up to three TV sources (TMDB, TVDB, manual), each with a 45-second timeout, blocking for 135+ seconds. Added `RATING_DEADLINE_SECONDS = 50` — the source loop breaks when the deadline is exceeded and raises a timeout error instead.
+
+### Added
+
+- **Plaintext http:// warning:** new notification string 32046 (EN/DE) shown once when the Floppy URL uses `http://` instead of `https://` with an API token configured, warning that the token is transmitted in plaintext. Implemented via `_check_insecure_url_warning()` in `player_monitor.py`.
+- **Coordinate-source consistency:** `contextmenu.py` now only sets the `coordinate_source` key when the resolved value is truthy, matching `floppy_client.py`'s `build_media()` behavior (previously it always set the key, even to `None`).
+
+### Security
+
+- **GitHub Actions pinned to commit SHAs:** all workflow actions (`actions/checkout`, `actions/setup-python`, `softprops/action-gh-release`) now reference full commit SHAs instead of version tags, preventing supply-chain attacks via compromised action releases.
+
+### Testing
+
+- Added 10 new tests (86 total) covering `check_interval()`, `_check_insecure_url_warning()`, and the `rate_episode()` deadline. All tests pass; `ruff check .` is clean.
+
 ## 1.3.12
 
 ### Fixed
