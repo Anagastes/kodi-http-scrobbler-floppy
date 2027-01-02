@@ -186,6 +186,46 @@ class EpisodeRatingTests(unittest.TestCase):
         self.assertEqual(kwargs["headers"]["Idempotency-Key"], "rating-id")
         self.assertEqual(session.request.call_count, 1)
 
+    def test_rate_episode_deadline_stops_after_timeout(self):
+        call_count = 0
+
+        def slow_request(*args, **kwargs):
+            nonlocal call_count
+            call_count += 1
+            import time
+            time.sleep(0.1)
+            return SimpleNamespace(status_code=404, text="", json=dict)
+
+        session = SimpleNamespace(request=Mock(side_effect=slow_request))
+        client = floppy_client.FloppyClient(
+            base_url="http://floppy", api_key="token", session=session
+        )
+        client.timeout = 0
+        operation = {
+            "id": "rating-id",
+            "kind": "episode_rating",
+            "score": 8,
+            "media": {
+                "media_type": "episode",
+                "series_title": "Example Show",
+                "series_ids": {},
+                "provider_hints": [],
+                "season_number": 1,
+                "episode_number": 1,
+            },
+        }
+
+        original_deadline = floppy_client.RATING_DEADLINE_SECONDS
+        floppy_client.RATING_DEADLINE_SECONDS = 0.05
+        try:
+            with self.assertRaises(floppy_client.FloppyApiError) as ctx:
+                client.rate_episode(operation)
+            self.assertIn("timed out", str(ctx.exception))
+        finally:
+            floppy_client.RATING_DEADLINE_SECONDS = original_deadline
+
+        self.assertLess(call_count, 10)
+
 
 class ProgressCoordinateSourceTests(unittest.TestCase):
     def _make_client(self, preferred_provider="tvdb"):

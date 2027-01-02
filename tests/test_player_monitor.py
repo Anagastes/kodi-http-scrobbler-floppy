@@ -16,6 +16,8 @@ def load_player_monitor():
     xbmc = types.ModuleType("xbmc")
     xbmc.Player = type("Player", (), {"__init__": lambda self: None})
     xbmc.LOGDEBUG = 0
+    xbmc.LOGINFO = 1
+    xbmc.LOGWARNING = 2
     xbmc.LOGERROR = 3
     xbmcaddon = types.ModuleType("xbmcaddon")
     xbmcaddon.Addon = object
@@ -58,7 +60,9 @@ def make_monitor(module):
         queue_handler=SimpleNamespace(add_event=add_event),
     )
     monitor.update_time = Mock()
-    monitor.interval_timer = None
+    monitor._interval_active = False
+    monitor._last_interval_at = 0.0
+    monitor._interval_seconds = 60
     monitor._seek_started_at = None
     monitor._seek_target = None
     return monitor, add_event
@@ -485,6 +489,120 @@ class IntervalTests(unittest.TestCase):
 
         monitor.update_time.assert_called_once_with()
         monitor.send_request.assert_called_once_with(module.EventType.INTERVAL)
+
+
+class CheckIntervalTests(unittest.TestCase):
+    def make_monitor(self, module):
+        monitor = module.PlayerMonitor.__new__(module.PlayerMonitor)
+        monitor.video_info = {"type": "movie", "label": "A"}
+        monitor.isPlaying = Mock(return_value=True)
+        monitor.onInterval = Mock()
+        monitor._interval_active = False
+        monitor._last_interval_at = 0.0
+        monitor._interval_seconds = 60
+        return monitor
+
+    def test_check_interval_does_nothing_when_inactive(self):
+        module = load_player_monitor()
+        monitor = self.make_monitor(module)
+        monitor._interval_active = False
+
+        monitor.check_interval()
+
+        monitor.onInterval.assert_not_called()
+
+    def test_check_interval_does_nothing_when_not_playing(self):
+        module = load_player_monitor()
+        monitor = self.make_monitor(module)
+        monitor._interval_active = True
+        monitor.isPlaying = Mock(return_value=False)
+
+        monitor.check_interval()
+
+        monitor.onInterval.assert_not_called()
+
+    def test_check_interval_does_nothing_before_interval_elapses(self):
+        module = load_player_monitor()
+        monitor = self.make_monitor(module)
+        monitor._interval_active = True
+        monitor._last_interval_at = module.monotonic()
+
+        monitor.check_interval()
+
+        monitor.onInterval.assert_not_called()
+
+    def test_check_interval_fires_after_interval_elapses(self):
+        module = load_player_monitor()
+        monitor = self.make_monitor(module)
+        monitor._interval_active = True
+        monitor._last_interval_at = module.monotonic() - 61
+
+        monitor.check_interval()
+
+        monitor.onInterval.assert_called_once()
+
+    def test_check_interval_updates_last_interval_at(self):
+        module = load_player_monitor()
+        monitor = self.make_monitor(module)
+        monitor._interval_active = True
+        monitor._last_interval_at = module.monotonic() - 61
+        before = monitor._last_interval_at
+
+        monitor.check_interval()
+
+        self.assertGreater(monitor._last_interval_at, before)
+
+
+class InsecureUrlWarningTests(unittest.TestCase):
+    def make_monitor(self, module, base_url, api_key):
+        monitor = module.PlayerMonitor.__new__(module.PlayerMonitor)
+        monitor._insecure_url_notice_shown = False
+        monitor.addon = SimpleNamespace(getLocalizedString=lambda _key: "Warning")
+        client = SimpleNamespace(base_url=base_url, api_key=api_key)
+        monitor.queue_processor = SimpleNamespace(
+            http_worker=SimpleNamespace(client=client)
+        )
+        return monitor
+
+    def test_no_warning_for_https_url(self):
+        module = load_player_monitor()
+        monitor = self.make_monitor(module, "https://floppy.example.org", "token")
+
+        with patch.object(module, "show_message") as show:
+            monitor._check_insecure_url_warning()
+
+        show.assert_not_called()
+        self.assertFalse(monitor._insecure_url_notice_shown)
+
+    def test_no_warning_without_api_key(self):
+        module = load_player_monitor()
+        monitor = self.make_monitor(module, "http://floppy.local", "")
+
+        with patch.object(module, "show_message") as show:
+            monitor._check_insecure_url_warning()
+
+        show.assert_not_called()
+        self.assertFalse(monitor._insecure_url_notice_shown)
+
+    def test_warning_shown_for_http_url_with_api_key(self):
+        module = load_player_monitor()
+        monitor = self.make_monitor(module, "http://floppy.local", "token")
+
+        with patch.object(module, "show_message") as show:
+            monitor._check_insecure_url_warning()
+
+        show.assert_called_once()
+        self.assertTrue(monitor._insecure_url_notice_shown)
+
+    def test_warning_shown_only_once(self):
+        module = load_player_monitor()
+        monitor = self.make_monitor(module, "http://floppy.local", "token")
+
+        with patch.object(module, "show_message") as show:
+            monitor._check_insecure_url_warning()
+            monitor._check_insecure_url_warning()
+
+        show.assert_called_once()
 
 
 if __name__ == "__main__":
